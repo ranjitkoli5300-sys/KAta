@@ -1,0 +1,240 @@
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import request from 'supertest';
+import bcrypt from 'bcryptjs';
+import { createApp } from '../../app.js';
+import { createFakePrisma } from '../helpers/fakePrisma.js';
+
+describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
+  let prisma;
+  let app;
+  let adminAgent;
+  let adminCsrf;
+  let user1Agent;
+  let user1Csrf;
+  let user2Agent;
+  let user2Csrf;
+  let upcomingEvent;
+
+  beforeEach(async () => {
+    prisma = createFakePrisma();
+    app = createApp({ prisma, googleVerifier: jest.fn() });
+
+    const adminHash = await bcrypt.hash('AdminPass123!', 4);
+    await prisma.user.create({
+      data: {
+        name: 'Admin KATA',
+        email: 'admin@kata.test',
+        password: adminHash,
+        role: 'ADMIN',
+        authProvider: 'LOCAL',
+      },
+    });
+
+    adminAgent = request.agent(app);
+    const adminLogin = await adminAgent.post('/api/auth/login').send({
+      email: 'admin@kata.test',
+      password: 'AdminPass123!',
+    });
+    adminCsrf = adminLogin.body.csrfToken;
+
+    user1Agent = request.agent(app);
+    const u1 = await user1Agent.post('/api/auth/register').send({
+      name: 'User One',
+      email: 'u1@kata.test',
+      password: 'UserPass123!',
+    });
+    user1Csrf = u1.body.csrfToken;
+
+    user2Agent = request.agent(app);
+    const u2 = await user2Agent.post('/api/auth/register').send({
+      name: 'User Two',
+      email: 'u2@kata.test',
+      password: 'UserPass123!',
+    });
+    user2Csrf = u2.body.csrfToken;
+
+    const evRes = await adminAgent.post('/api/events').set('X-CSRF-Token', adminCsrf).send({
+      eventCode: 'KATA-BOOK-01',
+      name: 'KATA Symphony Live',
+      description: 'Live orchestral experience',
+      venue: 'Royal Concert Hall',
+      category: 'Music',
+      dateTime: new Date(Date.now() + 14 * 86400000).toISOString(),
+      ticketPrice: '19.99',
+      totalSeats: 10,
+    });
+    upcomingEvent = evRes.body.event;
+  });
+
+  it('books tickets, calculates exact decimal totalPrice, and decrements availableSeats', async () => {
+    const res = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 7 });
+
+    expect(res.status).toBe(201);
+    expect(res.body.booking.tickets).toBe(7);
+    expect(Number(res.body.booking.totalPrice).toFixed(2)).toBe('139.93');
+    expect(res.body.booking.status).toBe('CONFIRMED');
+
+    const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(ev.body.event.availableSeats).toBe(3);
+  });
+
+  it('rejects zero, negative, and decimal ticket quantities without changing seats', async () => {
+    for (const badQty of [0, -2, 1.5]) {
+      const res = await user1Agent
+        .post(`/api/events/${upcomingEvent.id}/book`)
+        .set('X-CSRF-Token', user1Csrf)
+        .send({ tickets: badQty });
+      expect(res.status).toBe(400);
+    }
+
+    const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(ev.body.event.availableSeats).toBe(10);
+  });
+
+  it('rejects booking when insufficient seats remain without altering availableSeats', async () => {
+    const res = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 11 });
+
+    expect(res.status).toBe(400);
+    const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(ev.body.event.availableSeats).toBe(10);
+  });
+
+  it('rejects booking for an event that has already started', async () => {
+    const pastEv = await prisma.event.create({
+      data: {
+        eventCode: 'KATA-PAST-01',
+        name: 'Past Event',
+        description: 'Already started',
+        venue: 'Old Hall',
+        category: 'Arts',
+        dateTime: new Date(Date.now() - 3600000),
+        ticketPrice: '25.00',
+        totalSeats: 20,
+        availableSeats: 20,
+      },
+    });
+
+    const res = await user1Agent
+      .post(`/api/events/${pastEv.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 1 });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('returns only own bookings on GET /api/bookings/me and rejects unauthenticated access', async () => {
+    const unauth = await request(app).get('/api/bookings/me');
+    expect(unauth.status).toBe(401);
+
+    await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 2 });
+
+    await user2Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user2Csrf)
+      .send({ tickets: 3 });
+
+    const u1Bookings = await user1Agent.get('/api/bookings/me');
+    expect(u1Bookings.status).toBe(200);
+    expect(u1Bookings.body.bookings).toHaveLength(1);
+    expect(u1Bookings.body.bookings[0].tickets).toBe(2);
+  });
+
+  it('allows booking owner to cancel before event start and restores seats exactly once', async () => {
+    const booked = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 4 });
+
+    const bookingId = booked.body.booking.id;
+
+    const cancelRes = await user1Agent
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('X-CSRF-Token', user1Csrf);
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.body.booking.status).toBe('CANCELLED');
+
+    const evAfter = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(evAfter.body.event.availableSeats).toBe(10);
+
+    // Double cancellation must be rejected and must NOT restore seats again
+    const doubleCancel = await user1Agent
+      .post(`/api/bookings/${bookingId}/cancel`)
+      .set('X-CSRF-Token', user1Csrf);
+    expect(doubleCancel.status).toBe(400);
+
+    const evAfterDouble = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(evAfterDouble.body.event.availableSeats).toBe(10);
+  });
+
+  it('forbids another user from cancelling someone else booking (403)', async () => {
+    const booked = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 2 });
+
+    const res = await user2Agent
+      .post(`/api/bookings/${booked.body.booking.id}/cancel`)
+      .set('X-CSRF-Token', user2Csrf);
+    expect(res.status).toBe(403);
+  });
+
+  it('rejects cancellation after the event has started', async () => {
+    const soonEv = await prisma.event.create({
+      data: {
+        eventCode: 'KATA-SOON',
+        name: 'Started Event',
+        description: 'Started',
+        venue: 'Hall',
+        category: 'Tech',
+        dateTime: new Date(Date.now() + 60000),
+        ticketPrice: '50.00',
+        totalSeats: 10,
+        availableSeats: 10,
+      },
+    });
+
+    const booked = await user1Agent
+      .post(`/api/events/${soonEv.id}/book`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 2 });
+
+    // Move event date into the past
+    await prisma.event.update({
+      where: { id: soonEv.id },
+      data: { dateTime: new Date(Date.now() - 1000) },
+    });
+
+    const cancelRes = await user1Agent
+      .post(`/api/bookings/${booked.body.booking.id}/cancel`)
+      .set('X-CSRF-Token', user1Csrf);
+    expect(cancelRes.status).toBe(400);
+  });
+
+  it('prevents concurrent booking overselling when multiple users race for remaining seats', async () => {
+    const results = await Promise.all([
+      user1Agent
+        .post(`/api/events/${upcomingEvent.id}/book`)
+        .set('X-CSRF-Token', user1Csrf)
+        .send({ tickets: 6 }),
+      user2Agent
+        .post(`/api/events/${upcomingEvent.id}/book`)
+        .set('X-CSRF-Token', user2Csrf)
+        .send({ tickets: 6 }),
+    ]);
+
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses).toEqual([201, 400]);
+
+    const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(ev.body.event.availableSeats).toBe(4);
+  });
+});
