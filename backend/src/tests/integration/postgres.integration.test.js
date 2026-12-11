@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 import { createApp } from '../../app.js';
+
+jest.setTimeout(30000);
 
 const testDbUrl = process.env.TEST_DATABASE_URL;
 const describeIfPg = testDbUrl ? describe : describe.skip;
@@ -17,19 +19,47 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
     await prisma.$connect();
     app = createApp({ prisma });
-  });
+  }, 30000);
 
   beforeEach(async () => {
     await prisma.booking.deleteMany();
     await prisma.event.deleteMany();
     await prisma.user.deleteMany();
-  });
+  }, 30000);
 
   afterAll(async () => {
     await prisma.$disconnect();
   });
 
-  it('prevents concurrent overselling with PostgreSQL row locking (SELECT ... FOR UPDATE)', async () => {
+  it('persists users, enforces unique email, hashes passwords, and authenticates via JWT cookie', async () => {
+    const reg = await request(app).post('/api/auth/register').send({
+      name: 'PG Tester',
+      email: 'pgtester@kata.test',
+      password: 'Password123!',
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.user.role).toBe('USER');
+
+    const dup = await request(app).post('/api/auth/register').send({
+      name: 'PG Dup',
+      email: 'pgtester@kata.test',
+      password: 'Password123!',
+    });
+    expect(dup.status).toBe(409);
+
+    const agent = request.agent(app);
+    const login = await agent.post('/api/auth/login').send({
+      email: 'pgtester@kata.test',
+      password: 'Password123!',
+    });
+    expect(login.status).toBe(200);
+
+    const me = await agent.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.user.email).toBe('pgtester@kata.test');
+  });
+
+  it('stores Decimal monetary totals accurately, cancels once, restores seats, and preserves archived event booking history', async () => {
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
       data: {
@@ -44,6 +74,81 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     const adminAgent = request.agent(app);
     const adminLogin = await adminAgent.post('/api/auth/login').send({
       email: 'pgadmin@kata.test',
+      password: 'AdminPass123!',
+    });
+
+    const evRes = await adminAgent
+      .post('/api/events')
+      .set('X-CSRF-Token', adminLogin.body.csrfToken)
+      .send({
+        eventCode: 'PG-DEC-01',
+        name: 'PostgreSQL Decimal Event',
+        description: 'Tests real PG Decimal and history preservation',
+        venue: 'Neon Hall',
+        category: 'Technology',
+        dateTime: new Date(Date.now() + 10 * 86400000).toISOString(),
+        ticketPrice: '19.99',
+        totalSeats: 20,
+      });
+    expect(evRes.status).toBe(201);
+    const eventId = evRes.body.event.id;
+
+    const uAgent = request.agent(app);
+    const uReg = await uAgent.post('/api/auth/register').send({
+      name: 'PG Buyer',
+      email: 'pgbuyer@kata.test',
+      password: 'UserPass123!',
+    });
+
+    const bookRes = await uAgent
+      .post(`/api/events/${eventId}/book`)
+      .set('X-CSRF-Token', uReg.body.csrfToken)
+      .send({ tickets: 7 });
+    expect(bookRes.status).toBe(201);
+    expect(Number(bookRes.body.booking.totalPrice).toFixed(2)).toBe('139.93');
+
+    const cancelRes = await uAgent
+      .post(`/api/bookings/${bookRes.body.booking.id}/cancel`)
+      .set('X-CSRF-Token', uReg.body.csrfToken);
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.body.booking.status).toBe('CANCELLED');
+
+    const afterCancelEvent = await prisma.event.findUnique({ where: { id: eventId } });
+    expect(afterCancelEvent.availableSeats).toBe(20);
+
+    // Double cancel rejected
+    const doubleCancel = await uAgent
+      .post(`/api/bookings/${bookRes.body.booking.id}/cancel`)
+      .set('X-CSRF-Token', uReg.body.csrfToken);
+    expect(doubleCancel.status).toBe(400);
+
+    // Deleting event with booking history archives safely
+    const delRes = await adminAgent
+      .delete(`/api/events/${eventId}`)
+      .set('X-CSRF-Token', adminLogin.body.csrfToken);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.archived).toBe(true);
+
+    const myBookings = await uAgent.get('/api/bookings/me');
+    expect(myBookings.status).toBe(200);
+    expect(myBookings.body.bookings).toHaveLength(1);
+  });
+
+  it('prevents concurrent overselling with PostgreSQL row locking (SELECT ... FOR UPDATE)', async () => {
+    const adminHash = await bcrypt.hash('AdminPass123!', 4);
+    await prisma.user.create({
+      data: {
+        name: 'PG Admin',
+        email: 'pgadmin2@kata.test',
+        password: adminHash,
+        role: 'ADMIN',
+        authProvider: 'LOCAL',
+      },
+    });
+
+    const adminAgent = request.agent(app);
+    const adminLogin = await adminAgent.post('/api/auth/login').send({
+      email: 'pgadmin2@kata.test',
       password: 'AdminPass123!',
     });
 

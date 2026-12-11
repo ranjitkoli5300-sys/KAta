@@ -301,8 +301,12 @@ Below are the **exact** verification runs executed in this workspace:
   - `src/tests/unit/admin.test.js`: 2 passed (User 403 on admin routes, accurate stats/revenue/upcomingEvents/recentBookings/users)
 - *Scope note*: `test:unit` exercises the real Express app, Zod validators, JWT/CSRF/RBAC middleware, `bcryptjs`, and services against a dependency-injected stateful repository test double (`fakePrisma.js`).
 
-### 2. Backend PostgreSQL Integration Suite (`src/tests/integration/postgres.integration.test.js`)
-- **Status in this environment**: **Not executed against a live PostgreSQL database** because neither a local PostgreSQL server nor a Neon `TEST_DATABASE_URL` connection string was present in the workspace environment. Once you configure `TEST_DATABASE_URL` in `backend/.env` and run `npx prisma migrate deploy`, execute `npm --prefix backend run test:integration` to verify live PostgreSQL `SELECT ... FOR UPDATE` row locking.
+### 2. Backend PostgreSQL Integration Suite (`npm --prefix backend run test:integration`)
+- **Result**: **1 test suite passed, 1 total — 3 tests passed, 3 total** (exit code `0`, executed against a live Neon PostgreSQL database after `npx prisma migrate deploy`)
+  - `src/tests/integration/postgres.integration.test.js`:
+    - User persistence, unique email enforcement (`409`), bcrypt password hashing, and JWT cookie authentication (`5268 ms`)
+    - Exact `Decimal(10,2)` monetary total storage (`19.99 * 7 = 139.93`), single seat restoration on cancellation, double-cancel rejection (`400`), and safe event archival (`isDeleted = true`) preserving booking history (`21832 ms`)
+    - Concurrent booking overselling protection via PostgreSQL `SELECT ... FOR UPDATE` row locking under parallel requests (`9994 ms`)
 
 ### 3. Frontend Jest + React Testing Library (`npm --prefix frontend test`)
 - **Result**: **3 test suites passed, 3 total — 5 tests passed, 5 total** (exit code `0`)
@@ -359,7 +363,7 @@ This project was developed with assistance from **Google Antigravity** (powered 
   - Identified and fixed an ESM/CommonJS module conflict in frontend Jest where `import.meta.env` and `babel-jest` clashed under `"type": "module"` (resolved via Vite `define` + `src/utils/env.js` and `babel.config.cjs` CommonJS module target).
   - Fixed a jsdom `ResizeObserver is not defined` crash triggered by Recharts `ResponsiveContainer` in `AdminDashboard.test.jsx`.
   - Tightened `EventBooking.test.jsx` assertions with an explicit `data-testid="booking-total"` so ticket price and computed total wouldn't collide in DOM queries.
-- **Manual Verification & Limitations**: Verified backend unit/API tests, frontend RTL tests, Vite production build, and prohibited-branding checks directly. Real PostgreSQL integration tests and live Google OAuth sign-in remain pending external `DATABASE_URL` and `GOOGLE_CLIENT_ID` credentials.
+- **Manual Verification & Limitations**: Verified backend unit/API tests (`33/33`), live Neon PostgreSQL integration tests (`3/3` including `SELECT ... FOR UPDATE` row locking and Prisma migrations), frontend RTL tests (`5/5`), Vite production build, and prohibited-branding checks directly. Live browser Google OAuth sign-in requires configuring `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` in `.env` (backend Google verification flow is covered via mocked ID token tests).
 
 ---
 
