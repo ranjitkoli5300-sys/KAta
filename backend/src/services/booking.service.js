@@ -1,6 +1,8 @@
 import { AppError } from '../utils/errors.js';
 import { calculateBookingTotal } from '../utils/money.js';
 
+const TX_OPTIONS = { maxWait: 10000, timeout: 15000 };
+
 export async function bookTickets(prisma, userId, eventId, tickets) {
   return prisma.$transaction(async (tx) => {
     // Acquire row-level lock on event row in PostgreSQL to prevent concurrent overselling
@@ -57,7 +59,7 @@ export async function bookTickets(prisma, userId, eventId, tickets) {
     });
 
     return booking;
-  });
+  }, TX_OPTIONS);
 }
 
 export async function getMyBookings(prisma, userId) {
@@ -124,5 +126,5 @@ export async function cancelBooking(prisma, userId, bookingId) {
       where: { id: bookingId },
       include: { event: true },
     });
-  });
+  }, TX_OPTIONS);
 }
