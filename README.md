@@ -2,6 +2,8 @@
 
 > **"Discover Events. Book Experiences."**
 
+> **Live Demo:** [https://kata-teal.vercel.app/](https://kata-teal.vercel.app/)
+
 KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports email/password authentication with email OTP verification, Google Identity Services OAuth 2.0, Razorpay ticket payments, ticket confirmation email, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard.
 
 ---
