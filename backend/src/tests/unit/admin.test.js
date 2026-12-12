@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { createApp } from '../../app.js';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
+import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
 
 describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
   let prisma;
@@ -14,7 +14,7 @@ describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
 
   beforeEach(async () => {
     prisma = createFakePrisma();
-    app = createApp({ prisma, googleVerifier: jest.fn() });
+    app = createTestApp({ prisma, googleVerifier: jest.fn() });
 
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
@@ -28,14 +28,14 @@ describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
     });
 
     adminAgent = request.agent(app);
-    const adminLogin = await adminAgent.post('/api/auth/login').send({
+    const adminLogin = await loginWithOtp(app, adminAgent, {
       email: 'admin@kata.test',
       password: 'AdminPass123!',
     });
     adminCsrf = adminLogin.body.csrfToken;
 
     userAgent = request.agent(app);
-    const uReg = await userAgent.post('/api/auth/register').send({
+    const uReg = await registerWithOtp(app, userAgent, {
       name: 'Customer One',
       email: 'cust@kata.test',
       password: 'UserPass123!',
@@ -61,10 +61,7 @@ describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
       totalSeats: 100,
     });
 
-    await userAgent
-      .post(`/api/events/${ev.body.event.id}/book`)
-      .set('X-CSRF-Token', userCsrf)
-      .send({ tickets: 3 });
+    await bookPaidTickets(userAgent, ev.body.event.id, 3, userCsrf);
 
     const dash = await adminAgent.get('/api/admin/dashboard');
     expect(dash.status).toBe(200);

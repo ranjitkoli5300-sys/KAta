@@ -264,6 +264,8 @@ export default function AdminDashboard() {
                           className={`rounded-md px-2 py-0.5 text-xs font-bold ${
                             b.status === 'CONFIRMED'
                               ? 'bg-emerald-500/15 text-emerald-300'
+                              : b.status === 'PENDING_PAYMENT'
+                              ? 'bg-amber-500/15 text-amber-300'
                               : 'bg-rose-500/15 text-rose-300'
                           }`}
                         >
@@ -316,6 +318,8 @@ export default function AdminDashboard() {
                       className={`rounded-md px-2 py-0.5 text-xs font-bold ${
                         b.status === 'CONFIRMED'
                           ? 'bg-emerald-500/15 text-emerald-300'
+                          : b.status === 'PENDING_PAYMENT'
+                          ? 'bg-amber-500/15 text-amber-300'
                           : 'bg-rose-500/15 text-rose-300'
                       }`}
                     >

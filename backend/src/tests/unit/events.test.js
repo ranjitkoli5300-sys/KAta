@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { createApp } from '../../app.js';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
+import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
 
 describe('Event Management & Discovery API (TDD)', () => {
   let prisma;
@@ -16,7 +16,7 @@ describe('Event Management & Discovery API (TDD)', () => {
 
   beforeEach(async () => {
     prisma = createFakePrisma();
-    app = createApp({ prisma, googleVerifier: jest.fn() });
+    app = createTestApp({ prisma, googleVerifier: jest.fn() });
 
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
@@ -30,14 +30,14 @@ describe('Event Management & Discovery API (TDD)', () => {
     });
 
     adminAgent = request.agent(app);
-    const adminLogin = await adminAgent.post('/api/auth/login').send({
+    const adminLogin = await loginWithOtp(app, adminAgent, {
       email: 'admin@kata.test',
       password: 'AdminPass123!',
     });
     adminCsrf = adminLogin.body.csrfToken;
 
     userAgent = request.agent(app);
-    const userReg = await userAgent.post('/api/auth/register').send({
+    const userReg = await registerWithOtp(app, userAgent, {
       name: 'Regular User',
       email: 'user@kata.test',
       password: 'UserPass123!',
@@ -204,10 +204,7 @@ describe('Event Management & Discovery API (TDD)', () => {
       totalSeats: 30,
     });
 
-    await userAgent
-      .post(`/api/events/${bookedEv.body.event.id}/book`)
-      .set('X-CSRF-Token', userCsrf)
-      .send({ tickets: 2 });
+    await bookPaidTickets(userAgent, bookedEv.body.event.id, 2, userCsrf);
 
     const delBooked = await adminAgent
       .delete(`/api/events/${bookedEv.body.event.id}`)

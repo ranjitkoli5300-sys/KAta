@@ -4,7 +4,23 @@ import { Calendar, MapPin, Users, Tag, Minus, Plus, ArrowLeft, ShieldCheck } fro
 import { toast } from 'sonner';
 import api, { getApiErrorMessage } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { ENV } from '../utils/env.js';
 import { formatMoney, formatDateTime, isEventPast, isEventSoldOut } from '../utils/formatters.js';
+
+function loadRazorpayScript() {
+  if (window.Razorpay) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve(true);
+    script.onerror = () => {
+      script.remove();
+      resolve(false);
+    };
+    document.body.appendChild(script);
+  });
+}
 
 export default function EventDetails() {
   const { id } = useParams();
@@ -76,16 +92,92 @@ export default function EventDetails() {
     }
 
     setBookingLoading(true);
+    let order;
+    let reservationCancelled = false;
+    let paymentResolved = false;
+    const releaseReservation = async () => {
+      if (!order?.bookingId || reservationCancelled) return;
+      await api.post(`/bookings/${order.bookingId}/cancel-pending-payment`);
+      reservationCancelled = true;
+    };
+
     try {
-      const res = await api.post(`/events/${event.id}/book`, { tickets });
-      const booking = res.data.booking;
-      setEvent((prev) => ({
-        ...prev,
-        availableSeats: Math.max(0, prev.availableSeats - tickets),
-      }));
-      toast.success(`Confirmed ${booking.tickets} ticket(s) for ${event.name}!`);
-      navigate('/my-bookings');
+      const res = await api.post(`/events/${event.id}/payment-order`, { tickets });
+      order = res.data;
+      if (!ENV.RAZORPAY_KEY_ID || ENV.RAZORPAY_KEY_ID !== order.keyId) {
+        await releaseReservation();
+        throw new Error('Razorpay key is missing or does not match the backend configuration.');
+      }
+
+      const loaded = await loadRazorpayScript();
+      if (!loaded) {
+        await releaseReservation();
+        throw new Error('Razorpay Checkout could not be loaded. Please try again.');
+      }
+
+      const checkout = new window.Razorpay({
+        key: order.keyId,
+        amount: order.order.amount,
+        currency: order.order.currency,
+        name: 'KATA Events',
+        description: `${tickets} ticket(s) for ${event.name}`,
+        order_id: order.order.id,
+        prefill: { name: user.name, email: user.email },
+        notes: { bookingId: order.bookingId, eventCode: event.eventCode },
+        handler: async (paymentResponse) => {
+          paymentResolved = true;
+          setBookingLoading(true);
+          try {
+            const verified = await api.post('/bookings/verify-payment', paymentResponse);
+            if (!verified.data.emailSent) {
+              toast.error(verified.data.message || 'Payment succeeded, but ticket email could not be sent.');
+            } else {
+              toast.success(`Payment confirmed. Ticket details were emailed to you.`);
+            }
+            navigate('/my-bookings');
+          } catch (err) {
+            toast.error(getApiErrorMessage(err, 'Payment could not be verified. Contact support with your payment ID.'));
+          } finally {
+            setBookingLoading(false);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            if (!paymentResolved && order?.bookingId) {
+              try {
+                await releaseReservation();
+              } catch (err) {
+                toast.error(getApiErrorMessage(err, 'Could not release the reserved seats.'));
+              }
+            }
+            setBookingLoading(false);
+          },
+        },
+        theme: { color: '#4f46e5' },
+      });
+
+      checkout.on('payment.failed', async (failure) => {
+        paymentResolved = true;
+        try {
+          await releaseReservation();
+        } catch (err) {
+          toast.error(getApiErrorMessage(err, 'Could not release the reserved seats.'));
+        }
+        toast.error(failure.error?.description || 'Payment failed. Please try again.');
+        setBookingLoading(false);
+      });
+
+      checkout.open();
     } catch (err) {
+      if (order?.bookingId && !reservationCancelled) {
+        try {
+          await releaseReservation();
+        } catch (cleanupError) {
+          toast.error(
+            `${getApiErrorMessage(cleanupError, 'Seat release failed.')}. The reservation expires automatically after 15 minutes.`
+          );
+        }
+      }
       toast.error(getApiErrorMessage(err, 'Unable to complete booking.'));
     } finally {
       setBookingLoading(false);
@@ -241,7 +333,7 @@ export default function EventDetails() {
 
               <p className="flex items-center justify-center gap-2 text-xs text-slate-400">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                Atomic seat lock · Free cancellation before event start
+                        Secure Razorpay checkout · Seat held for 15 minutes
               </p>
             </div>
           </div>

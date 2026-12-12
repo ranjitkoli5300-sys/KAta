@@ -3,7 +3,13 @@ import { AppError } from '../utils/errors.js';
 import { CSRF_COOKIE_NAME, TOKEN_COOKIE_NAME } from '../utils/jwt.js';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const CSRF_EXEMPT_PATHS = new Set(['/api/auth/login', '/api/auth/register', '/api/auth/google']);
+const CSRF_EXEMPT_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/resend-otp',
+  '/api/auth/verify-otp',
+  '/api/auth/google',
+]);
 
 export function csrfProtection(req, res, next) {
   if (SAFE_METHODS.has(req.method) || CSRF_EXEMPT_PATHS.has(req.path)) {

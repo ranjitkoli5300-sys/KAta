@@ -14,6 +14,17 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const otpSchema = z.object({
+  email: z.string().trim().email('Please provide a valid email address').transform((v) => v.toLowerCase()),
+  purpose: z.enum(['REGISTER', 'LOGIN']),
+  otp: z.string().regex(/^\d{6}$/, 'Verification code must contain 6 digits'),
+});
+
+export const resendOtpSchema = z.object({
+  email: z.string().trim().email('Please provide a valid email address').transform((v) => v.toLowerCase()),
+  purpose: z.enum(['REGISTER', 'LOGIN']),
+});
+
 export const googleAuthSchema = z.object({
   credential: z.string().trim().min(1, 'Google credential token is required'),
 });

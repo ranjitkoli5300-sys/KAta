@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@je
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
-import { createApp } from '../../app.js';
+import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
 
 jest.setTimeout(30000);
 
@@ -18,11 +18,12 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
       datasources: { db: { url: testDbUrl } },
     });
     await prisma.$connect();
-    app = createApp({ prisma });
+    app = createTestApp({ prisma });
   }, 30000);
 
   beforeEach(async () => {
     await prisma.booking.deleteMany();
+    await prisma.emailOtpChallenge.deleteMany();
     await prisma.event.deleteMany();
     await prisma.user.deleteMany();
   }, 30000);
@@ -32,12 +33,12 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
   });
 
   it('persists users, enforces unique email, hashes passwords, and authenticates via JWT cookie', async () => {
-    const reg = await request(app).post('/api/auth/register').send({
+    const reg = await registerWithOtp(app, request.agent(app), {
       name: 'PG Tester',
       email: 'pgtester@kata.test',
       password: 'Password123!',
     });
-    expect(reg.status).toBe(201);
+    expect(reg.status).toBe(200);
     expect(reg.body.user.role).toBe('USER');
 
     const dup = await request(app).post('/api/auth/register').send({
@@ -48,7 +49,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     expect(dup.status).toBe(409);
 
     const agent = request.agent(app);
-    const login = await agent.post('/api/auth/login').send({
+    const login = await loginWithOtp(app, agent, {
       email: 'pgtester@kata.test',
       password: 'Password123!',
     });
@@ -72,7 +73,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
 
     const adminAgent = request.agent(app);
-    const adminLogin = await adminAgent.post('/api/auth/login').send({
+    const adminLogin = await loginWithOtp(app, adminAgent, {
       email: 'pgadmin@kata.test',
       password: 'AdminPass123!',
     });
@@ -94,16 +95,13 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     const eventId = evRes.body.event.id;
 
     const uAgent = request.agent(app);
-    const uReg = await uAgent.post('/api/auth/register').send({
+    const uReg = await registerWithOtp(app, uAgent, {
       name: 'PG Buyer',
       email: 'pgbuyer@kata.test',
       password: 'UserPass123!',
     });
 
-    const bookRes = await uAgent
-      .post(`/api/events/${eventId}/book`)
-      .set('X-CSRF-Token', uReg.body.csrfToken)
-      .send({ tickets: 7 });
+    const bookRes = await bookPaidTickets(uAgent, eventId, 7, uReg.body.csrfToken);
     expect(bookRes.status).toBe(201);
     expect(Number(bookRes.body.booking.totalPrice).toFixed(2)).toBe('139.93');
 
@@ -147,7 +145,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
 
     const adminAgent = request.agent(app);
-    const adminLogin = await adminAgent.post('/api/auth/login').send({
+    const adminLogin = await loginWithOtp(app, adminAgent, {
       email: 'pgadmin2@kata.test',
       password: 'AdminPass123!',
     });
@@ -168,21 +166,21 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     const eventId = evRes.body.event.id;
 
     const u1Agent = request.agent(app);
-    const u1Reg = await u1Agent.post('/api/auth/register').send({
+    const u1Reg = await registerWithOtp(app, u1Agent, {
       name: 'PG User 1',
       email: 'pgu1@kata.test',
       password: 'UserPass123!',
     });
     const u2Agent = request.agent(app);
-    const u2Reg = await u2Agent.post('/api/auth/register').send({
+    const u2Reg = await registerWithOtp(app, u2Agent, {
       name: 'PG User 2',
       email: 'pgu2@kata.test',
       password: 'UserPass123!',
     });
 
     const [r1, r2] = await Promise.all([
-      u1Agent.post(`/api/events/${eventId}/book`).set('X-CSRF-Token', u1Reg.body.csrfToken).send({ tickets: 4 }),
-      u2Agent.post(`/api/events/${eventId}/book`).set('X-CSRF-Token', u2Reg.body.csrfToken).send({ tickets: 4 }),
+      u1Agent.post(`/api/events/${eventId}/payment-order`).set('X-CSRF-Token', u1Reg.body.csrfToken).send({ tickets: 4 }),
+      u2Agent.post(`/api/events/${eventId}/payment-order`).set('X-CSRF-Token', u2Reg.body.csrfToken).send({ tickets: 4 }),
     ]);
 
     expect([r1.status, r2.status].sort()).toEqual([201, 400]);

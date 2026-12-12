@@ -39,11 +39,11 @@ describe('EventDetails & Booking Flow (TDD)', () => {
     await waitFor(() => {
       expect(screen.getByText('KATA Midnight Concert')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('booking-total')).toHaveTextContent('$50.00');
+    expect(screen.getByTestId('booking-total')).toHaveTextContent('₹50.00');
 
     const plusBtn = screen.getByRole('button', { name: /increase tickets/i });
     await userEvent.click(plusBtn);
-    expect(screen.getByTestId('booking-total')).toHaveTextContent('$100.00');
+    expect(screen.getByTestId('booking-total')).toHaveTextContent('₹100.00');
   });
 
   it('disables booking button when event is sold out', async () => {

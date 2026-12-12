@@ -2,7 +2,7 @@
 
 > **"Discover Events. Book Experiences."**
 
-KATA is a full-stack, production-ready event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports local email/password authentication, Google Identity Services OAuth 2.0, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe transactional ticket booking, idempotent cancellations with seat restoration, and an Admin analytics dashboard.
+KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports email/password authentication with email OTP verification, Google Identity Services OAuth 2.0, Razorpay ticket payments, ticket confirmation email, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard.
 
 ---
 
@@ -16,26 +16,27 @@ KATA is a full-stack, production-ready event discovery and ticket booking platfo
 6. [API Documentation](#api-documentation)
 7. [Authentication & Security](#authentication--security)
 8. [Google OAuth Setup](#google-oauth-setup)
-9. [PostgreSQL Setup & Local Installation](#postgresql-setup--local-installation)
-10. [Environment Variables](#environment-variables)
-11. [Database Migrations & Admin Seeding](#database-migrations--admin-seeding)
-12. [Running & Testing Commands](#running--testing-commands)
-13. [Actual Test Report](#actual-test-report)
-14. [Screenshots](#screenshots)
-15. [Deployment Guide (Vercel + Render + Neon)](#deployment-guide-vercel--render--neon)
-16. [My AI Usage](#my-ai-usage)
-17. [Future Improvements](#future-improvements)
+9. [Gmail OTP & Razorpay Setup](#gmail-otp--razorpay-setup)
+10. [PostgreSQL Setup & Local Installation](#postgresql-setup--local-installation)
+11. [Environment Variables](#environment-variables)
+12. [Database Migrations & Admin Seeding](#database-migrations--admin-seeding)
+13. [Running & Testing Commands](#running--testing-commands)
+14. [Actual Test Report](#actual-test-report)
+15. [Screenshots](#screenshots)
+16. [Deployment Guide (Vercel + Render + Neon)](#deployment-guide-vercel--render--neon)
+17. [My AI Usage](#my-ai-usage)
+18. [Future Improvements](#future-improvements)
 
 ---
 
 ## Features
 
 ### Attendee (`USER`)
-- Register and log in via email and password with `bcryptjs` hashing.
+- Register and log in via email and password with `bcryptjs` hashing and Gmail OTP verification.
 - **Continue with Google** via official Google Identity Services (ID token verified server-side).
 - Browse upcoming events, filter by category, venue, date range, and price range, sort, and paginate.
 - View full event details with real-time seat counts and dynamic decimal total calculation.
-- Book tickets atomically (prevents overselling, rejects invalid quantities or past events, preserves exact booking-time pricing).
+- Pay for tickets through Razorpay checkout; seat reservations prevent overselling and confirmed ticket details are emailed.
 - View personal booking history (`My Bookings`) and cancel eligible reservations before event start with automatic seat restoration.
 - Manage profile details and sign out securely.
 
@@ -52,7 +53,7 @@ KATA is a full-stack, production-ready event discovery and ticket booking platfo
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | React 18, Vite 6, JavaScript (ES6+), Tailwind CSS 3, React Router DOM 6, Axios, React Hook Form, Zod, Lucide React, Recharts, Sonner |
-| **Backend** | Node.js 20 (ES Modules), Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Helmet, CORS, Cookie-Parser |
+| **Backend** | Node.js 20 (ES Modules), Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Nodemailer, Razorpay, Helmet, CORS, Cookie-Parser |
 | **Database** | PostgreSQL (`DECIMAL(10, 2)` monetary fields, row-level locking, indexed queries) |
 | **Testing** | Jest, Supertest, React Testing Library, `@testing-library/jest-dom`, `@testing-library/user-event` |
 | **CI / Deployment** | GitHub Actions (`.github/workflows/ci.yml`), Vercel (Frontend), Render (Backend), Neon PostgreSQL (Database) |
@@ -147,8 +148,10 @@ Defined in `backend/prisma/schema.prisma`:
 ### Authentication
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | Public | Register local user (always assigns `USER` role) |
-| `POST` | `/api/auth/login` | Public | Authenticate with email + password; sets HttpOnly JWT cookie |
+| `POST` | `/api/auth/register` | Public | Start local registration and send verification OTP |
+| `POST` | `/api/auth/login` | Public | Validate password and send login OTP |
+| `POST` | `/api/auth/resend-otp` | Public | Resend an OTP subject to cooldown and rate limits |
+| `POST` | `/api/auth/verify-otp` | Public | Verify `{ email, purpose, otp }`; create session cookie |
 | `POST` | `/api/auth/google` | Public | Verify Google ID token (`{ credential }`); login/register/link `USER` |
 | `GET` | `/api/auth/me` | Authenticated | Return current authenticated user |
 | `PUT` | `/api/auth/profile` | Authenticated | Update user's own `name` and `profileImage` |
@@ -168,9 +171,13 @@ Defined in `backend/prisma/schema.prisma`:
 ### Bookings & Admin Analytics
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/events/:id/book` | Authenticated | Transactionally book `{ tickets }` integer >= 1 |
+| `POST` | `/api/events/:id/payment-order` | Authenticated | Create Razorpay INR order and reserve `{ tickets }` for 15 minutes |
+| `POST` | `/api/bookings/verify-payment` | Authenticated | Verify Razorpay checkout signature and confirm booking |
+| `POST` | `/api/payments/razorpay/webhook` | Razorpay | Verify `payment.captured` webhook and confirm/email ticket |
 | `GET` | `/api/bookings/me` | Authenticated | List current user's bookings with event details |
+| `POST` | `/api/bookings/:id/cancel-pending-payment` | Booking Owner | Release seats for an abandoned/failed checkout |
 | `POST` | `/api/bookings/:id/cancel` | Booking Owner | Transactionally cancel `CONFIRMED` booking before event start & restore seats |
+| `POST` | `/api/bookings/:id/resend-ticket` | Booking Owner | Resend confirmed ticket details by email |
 | `GET` | `/api/admin/dashboard` | `ADMIN` | Stats, revenue, upcoming events, recent bookings, category revenue |
 | `GET` | `/api/admin/events` | `ADMIN` | List all active events for management |
 | `GET` | `/api/admin/bookings` | `ADMIN` | List all platform bookings |
@@ -199,6 +206,21 @@ Defined in `backend/prisma/schema.prisma`:
    - `backend/.env` as `GOOGLE_CLIENT_ID=...`
    - `frontend/.env` as `VITE_GOOGLE_CLIENT_ID=...`
    *(Never expose any Client Secret in `frontend/`.)*
+
+Email/password registration and login require an email OTP. Google Sign-In uses Google's verified email and does not send an additional OTP.
+
+---
+
+## Gmail OTP & Razorpay Setup
+
+1. Enable 2-Step Verification for the Gmail account used to send email, then create a Google **App Password**. Use that app password, not the normal Gmail password.
+2. Set backend environment variables `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `EMAIL_FROM`.
+3. Get Razorpay API keys from the Razorpay dashboard and set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` on the backend. Set `VITE_RAZORPAY_KEY_ID` in the frontend to the same Key ID. Keep the Key Secret backend-only.
+4. Configure a Razorpay webhook at `https://your-api-domain/api/payments/razorpay/webhook` for the `payment.captured` event. Set its generated secret as backend `RAZORPAY_WEBHOOK_SECRET`.
+5. Start with Razorpay **Test Mode** keys. Checkout and displayed prices use INR. Seats are held for 15 minutes while payment is pending. The server verifies checkout signatures and webhook signatures before confirming the booking and emailing ticket details.
+6. Apply migrations with `npx prisma migrate deploy` before using the updated app. Ticket details can be emailed again from My Bookings.
+
+Never commit `.env` files or share Gmail App Passwords, Razorpay secrets, or database URLs.
 
 ---
 
@@ -232,6 +254,11 @@ JWT_EXPIRES_IN=1d
 BCRYPT_SALT_ROUNDS=12
 FRONTEND_URL=http://localhost:5173
 GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
+GMAIL_USER=your_gmail_address@gmail.com
+GMAIL_APP_PASSWORD=your_16_character_google_app_password
+EMAIL_FROM=KATA Tickets <your_gmail_address@gmail.com>
+RAZORPAY_KEY_ID=rzp_test_your_key_id
+RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 ADMIN_NAME=KATA Admin
 ADMIN_EMAIL=admin@kataevents.com
 ADMIN_PASSWORD=ReplaceWithStrongAdminPassword123!
@@ -241,6 +268,7 @@ ADMIN_PASSWORD=ReplaceWithStrongAdminPassword123!
 ```env
 VITE_API_URL=http://localhost:5000/api
 VITE_GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
+VITE_RAZORPAY_KEY_ID=rzp_test_your_key_id
 ```
 
 ---
@@ -343,10 +371,10 @@ Rendered screenshots captured from the production Vite build (`screenshots/`):
    - Run `npx prisma migrate deploy` and `npm run prisma:seed` against that `DATABASE_URL`.
 2. **Render (Backend API)**:
    - Connect the repository using `render.yaml` (`rootDir: backend`, `buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy`, `startCommand: npm start`, `healthCheckPath: /api/health`).
-   - Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL=https://your-app.vercel.app`, `GOOGLE_CLIENT_ID`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+   - Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL=https://your-app.vercel.app`, `GOOGLE_CLIENT_ID`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `EMAIL_FROM`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 3. **Vercel (Frontend SPA)**:
    - Import the repository with Root Directory set to `frontend/` (`frontend/vercel.json` handles SPA client-side route rewrites).
-   - Set `VITE_API_URL=https://your-kata-api.onrender.com/api` and `VITE_GOOGLE_CLIENT_ID`.
+   - Set `VITE_API_URL=https://your-kata-api.onrender.com/api`, `VITE_GOOGLE_CLIENT_ID`, and `VITE_RAZORPAY_KEY_ID`.
 4. **Google Cloud Console**:
    - Add your `https://your-app.vercel.app` domain to Authorized JavaScript Origins.
 

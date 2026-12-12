@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, MapPin, Ticket, XCircle, ArrowRight } from 'lucide-react';
+import { Calendar, MapPin, Ticket, XCircle, ArrowRight, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import api, { getApiErrorMessage } from '../services/api.js';
 import CancelBookingModal from '../components/bookings/CancelBookingModal.jsx';
@@ -11,6 +11,7 @@ export default function MyBookings() {
   const [loading, setLoading] = useState(true);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const [resendingBookingId, setResendingBookingId] = useState(null);
 
   const loadBookings = async () => {
     setLoading(true);
@@ -41,6 +42,18 @@ export default function MyBookings() {
       toast.error(getApiErrorMessage(err, 'Failed to cancel booking.'));
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleResendTicket = async (bookingId) => {
+    setResendingBookingId(bookingId);
+    try {
+      const res = await api.post(`/bookings/${bookingId}/resend-ticket`);
+      toast.success(res.data.message);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, 'Could not resend ticket details.'));
+    } finally {
+      setResendingBookingId(null);
     }
   };
 
@@ -87,6 +100,7 @@ export default function MyBookings() {
           {bookings.map((booking) => {
             const event = booking.event || {};
             const isConfirmed = booking.status === 'CONFIRMED';
+            const isPending = booking.status === 'PENDING_PAYMENT';
             const started = isEventPast(event.dateTime);
             const canCancel = isConfirmed && !started;
 
@@ -101,10 +115,12 @@ export default function MyBookings() {
                       className={`rounded-lg px-2.5 py-1 text-xs font-bold uppercase tracking-wider ${
                         isConfirmed
                           ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                          : isPending
+                          ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                           : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
                       }`}
                     >
-                      {booking.status}
+                      {isPending ? 'PENDING PAYMENT' : booking.status}
                     </span>
                     <span className="font-mono text-xs text-slate-400">
                       Booking ID: {booking.id.slice(0, 8).toUpperCase()}
@@ -142,7 +158,7 @@ export default function MyBookings() {
                     <p className="text-base font-bold text-white tabular-nums">{booking.tickets}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-400">Total Paid</p>
+                    <p className="text-xs text-slate-400">{isPending ? 'Total Due' : 'Total Paid'}</p>
                     <p className="text-base font-bold text-white tabular-nums">
                       {formatMoney(booking.totalPrice)}
                     </p>
@@ -153,15 +169,26 @@ export default function MyBookings() {
                   </div>
 
                   {isConfirmed && (
-                    <button
-                      type="button"
-                      disabled={!canCancel}
-                      onClick={() => setSelectedBooking(booking)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                    >
-                      <XCircle className="h-4 w-4" />
-                      {started ? 'Event Started' : 'Cancel Booking'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={resendingBookingId === booking.id}
+                        onClick={() => handleResendTicket(booking.id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 px-4 py-2 text-xs font-semibold text-blue-300 hover:bg-blue-500/20 disabled:opacity-40 transition"
+                      >
+                        <Mail className="h-4 w-4" />
+                        {resendingBookingId === booking.id ? 'Sending...' : 'Email Ticket'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canCancel}
+                        onClick={() => setSelectedBooking(booking)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        {started ? 'Event Started' : 'Cancel Booking'}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

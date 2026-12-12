@@ -1,8 +1,11 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
-import { createApp } from '../../app.js';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
+import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
+import { expirePendingBookings } from '../../services/booking.service.js';
+
+jest.setTimeout(30000);
 
 describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   let prisma;
@@ -17,7 +20,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
 
   beforeEach(async () => {
     prisma = createFakePrisma();
-    app = createApp({ prisma, googleVerifier: jest.fn() });
+    app = createTestApp({ prisma, googleVerifier: jest.fn() });
 
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
@@ -31,14 +34,14 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
     });
 
     adminAgent = request.agent(app);
-    const adminLogin = await adminAgent.post('/api/auth/login').send({
+    const adminLogin = await loginWithOtp(app, adminAgent, {
       email: 'admin@kata.test',
       password: 'AdminPass123!',
     });
     adminCsrf = adminLogin.body.csrfToken;
 
     user1Agent = request.agent(app);
-    const u1 = await user1Agent.post('/api/auth/register').send({
+    const u1 = await registerWithOtp(app, user1Agent, {
       name: 'User One',
       email: 'u1@kata.test',
       password: 'UserPass123!',
@@ -46,7 +49,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
     user1Csrf = u1.body.csrfToken;
 
     user2Agent = request.agent(app);
-    const u2 = await user2Agent.post('/api/auth/register').send({
+    const u2 = await registerWithOtp(app, user2Agent, {
       name: 'User Two',
       email: 'u2@kata.test',
       password: 'UserPass123!',
@@ -67,26 +70,121 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('books tickets, calculates exact decimal totalPrice, and decrements availableSeats', async () => {
-    const res = await user1Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 7 });
+    const res = await bookPaidTickets(user1Agent, upcomingEvent.id, 7, user1Csrf);
 
     expect(res.status).toBe(201);
     expect(res.body.booking.tickets).toBe(7);
     expect(Number(res.body.booking.totalPrice).toFixed(2)).toBe('139.93');
     expect(res.body.booking.status).toBe('CONFIRMED');
+    expect(res.body.emailSent).toBe(true);
+    expect(app.locals.testServices.sentTickets[0]).toMatchObject({
+      email: 'u1@kata.test',
+      booking: { tickets: 7, event: { name: 'KATA Symphony Live' } },
+    });
 
     const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
     expect(ev.body.event.availableSeats).toBe(3);
   });
 
+  it('does not confirm or email a booking when the Razorpay signature is invalid', async () => {
+    const order = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/payment-order`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 2 });
+    expect(order.status).toBe(201);
+
+    const verify = await user1Agent
+      .post('/api/bookings/verify-payment')
+      .set('X-CSRF-Token', user1Csrf)
+      .send({
+        razorpay_order_id: order.body.order.id,
+        razorpay_payment_id: 'pay_invalid',
+        razorpay_signature: 'invalid-signature',
+      });
+
+    expect(verify.status).toBe(400);
+    expect(prisma._store.bookings[0].status).toBe('PENDING_PAYMENT');
+    expect(app.locals.testServices.sentTickets).toHaveLength(0);
+
+    const cancel = await user1Agent
+      .post(`/api/bookings/${order.body.bookingId}/cancel-pending-payment`)
+      .set('X-CSRF-Token', user1Csrf);
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.released).toBe(true);
+  });
+
+  it('confirms captured payments and emails tickets from a signed Razorpay webhook', async () => {
+    const order = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/payment-order`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 1 });
+    expect(order.status).toBe(201);
+
+    const body = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: { id: 'pay_webhook', order_id: order.body.order.id },
+        },
+      },
+    });
+    const invalidWebhook = await request(app)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', 'invalid-signature')
+      .send(body);
+    expect(invalidWebhook.status).toBe(400);
+
+    const webhook = await request(app)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', 'valid-test-webhook-signature')
+      .send(body);
+
+    expect(webhook.status).toBe(200);
+    expect(prisma._store.bookings[0].status).toBe('CONFIRMED');
+    expect(app.locals.testServices.sentTickets).toHaveLength(1);
+
+    const duplicateWebhook = await request(app)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-signature', 'valid-test-webhook-signature')
+      .send(body);
+    expect(duplicateWebhook.status).toBe(200);
+    expect(app.locals.testServices.sentTickets).toHaveLength(1);
+
+    const verifyAfterWebhook = await user1Agent
+      .post('/api/bookings/verify-payment')
+      .set('X-CSRF-Token', user1Csrf)
+      .send({
+        razorpay_order_id: order.body.order.id,
+        razorpay_payment_id: 'pay_webhook',
+        razorpay_signature: 'valid-test-signature',
+      });
+    expect(verifyAfterWebhook.status).toBe(200);
+    expect(verifyAfterWebhook.body.emailSent).toBe(true);
+    expect(app.locals.testServices.sentTickets).toHaveLength(1);
+  });
+
+  it('releases seats when a pending payment reservation expires', async () => {
+    const order = await user1Agent
+      .post(`/api/events/${upcomingEvent.id}/payment-order`)
+      .set('X-CSRF-Token', user1Csrf)
+      .send({ tickets: 3 });
+    expect(order.status).toBe(201);
+
+    prisma._store.bookings[0].paymentExpiresAt = new Date(Date.now() - 1000);
+    const released = await expirePendingBookings(prisma);
+
+    expect(released).toBe(1);
+    expect(prisma._store.bookings[0].status).toBe('CANCELLED');
+    const event = await request(app).get(`/api/events/${upcomingEvent.id}`);
+    expect(event.body.event.availableSeats).toBe(10);
+  });
+
   it('rejects zero, negative, and decimal ticket quantities without changing seats', async () => {
     for (const badQty of [0, -2, 1.5]) {
-      const res = await user1Agent
-        .post(`/api/events/${upcomingEvent.id}/book`)
-        .set('X-CSRF-Token', user1Csrf)
-        .send({ tickets: badQty });
+      const res = await bookPaidTickets(user1Agent, upcomingEvent.id, badQty, user1Csrf);
       expect(res.status).toBe(400);
     }
 
@@ -95,10 +193,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('rejects booking when insufficient seats remain without altering availableSeats', async () => {
-    const res = await user1Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 11 });
+    const res = await bookPaidTickets(user1Agent, upcomingEvent.id, 11, user1Csrf);
 
     expect(res.status).toBe(400);
     const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
@@ -120,10 +215,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
       },
     });
 
-    const res = await user1Agent
-      .post(`/api/events/${pastEv.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 1 });
+    const res = await bookPaidTickets(user1Agent, pastEv.id, 1, user1Csrf);
 
     expect(res.status).toBe(400);
   });
@@ -132,15 +224,9 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
     const unauth = await request(app).get('/api/bookings/me');
     expect(unauth.status).toBe(401);
 
-    await user1Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 2 });
+    await bookPaidTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
 
-    await user2Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user2Csrf)
-      .send({ tickets: 3 });
+    await bookPaidTickets(user2Agent, upcomingEvent.id, 3, user2Csrf);
 
     const u1Bookings = await user1Agent.get('/api/bookings/me');
     expect(u1Bookings.status).toBe(200);
@@ -149,10 +235,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('allows booking owner to cancel before event start and restores seats exactly once', async () => {
-    const booked = await user1Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 4 });
+    const booked = await bookPaidTickets(user1Agent, upcomingEvent.id, 4, user1Csrf);
 
     const bookingId = booked.body.booking.id;
 
@@ -176,10 +259,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('forbids another user from cancelling someone else booking (403)', async () => {
-    const booked = await user1Agent
-      .post(`/api/events/${upcomingEvent.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 2 });
+    const booked = await bookPaidTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
 
     const res = await user2Agent
       .post(`/api/bookings/${booked.body.booking.id}/cancel`)
@@ -202,10 +282,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
       },
     });
 
-    const booked = await user1Agent
-      .post(`/api/events/${soonEv.id}/book`)
-      .set('X-CSRF-Token', user1Csrf)
-      .send({ tickets: 2 });
+    const booked = await bookPaidTickets(user1Agent, soonEv.id, 2, user1Csrf);
 
     // Move event date into the past
     await prisma.event.update({
@@ -221,14 +298,8 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
 
   it('prevents concurrent booking overselling when multiple users race for remaining seats', async () => {
     const results = await Promise.all([
-      user1Agent
-        .post(`/api/events/${upcomingEvent.id}/book`)
-        .set('X-CSRF-Token', user1Csrf)
-        .send({ tickets: 6 }),
-      user2Agent
-        .post(`/api/events/${upcomingEvent.id}/book`)
-        .set('X-CSRF-Token', user2Csrf)
-        .send({ tickets: 6 }),
+      bookPaidTickets(user1Agent, upcomingEvent.id, 6, user1Csrf),
+      bookPaidTickets(user2Agent, upcomingEvent.id, 6, user2Csrf),
     ]);
 
     const statuses = results.map((r) => r.status).sort();

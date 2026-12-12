@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { createEventController } from '../controllers/event.controller.js';
 import { createBookingController } from '../controllers/booking.controller.js';
 
-export function createEventRouter(prisma, authenticate, authorizeRoles) {
+export function createEventRouter(prisma, authenticate, authorizeRoles, bookingDependencies) {
   const router = Router();
   const eventController = createEventController(prisma);
-  const bookingController = createBookingController(prisma);
+  const bookingController = createBookingController(prisma, bookingDependencies);
 
   router.get('/', eventController.listUpcoming);
   router.get('/search', eventController.search);
@@ -16,7 +16,7 @@ export function createEventRouter(prisma, authenticate, authorizeRoles) {
   router.delete('/:id', authenticate, authorizeRoles('ADMIN'), eventController.remove);
   router.post('/:id/add-seats', authenticate, authorizeRoles('ADMIN'), eventController.addSeats);
 
-  router.post('/:id/book', authenticate, bookingController.book);
+  router.post('/:id/payment-order', authenticate, bookingController.createPaymentOrder);
 
   return router;
 }

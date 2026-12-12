@@ -55,7 +55,7 @@ describe('AdminDashboard Page (TDD)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('$4,250.50')).toBeInTheDocument();
+      expect(screen.getByText('₹4,250.50')).toBeInTheDocument();
     });
     expect(screen.getAllByText('KATA Summit').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Riya Shah')).toBeInTheDocument();

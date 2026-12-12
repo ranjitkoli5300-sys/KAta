@@ -80,7 +80,7 @@ export async function getAdminDashboard(prisma) {
 
 export async function getAllBookingsAdmin(prisma, { status } = {}) {
   const where = {};
-  if (status && ['CONFIRMED', 'CANCELLED'].includes(status)) {
+  if (status && ['PENDING_PAYMENT', 'CONFIRMED', 'CANCELLED'].includes(status)) {
     where.status = status;
   }
 
