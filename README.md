@@ -5,6 +5,7 @@
 > **Live Demo:** [https://kata-teal.vercel.app/](https://kata-teal.vercel.app/)
 
 ADMIN_EMAIL=admin@kataevents.com
+
 ADMIN_PASSWORD=KataAdminStrongPassword123!
 
 KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports direct email/password authentication, Google Identity Services OAuth 2.0, instant ticket bookings with price snapshots, role-based access control (`USER` and `ADMIN`), event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard. Bookings are confirmed immediately; no payment is collected.
