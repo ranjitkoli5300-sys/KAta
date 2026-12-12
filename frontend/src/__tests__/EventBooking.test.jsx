@@ -1,30 +1,31 @@
-import { describe, it, expect, jest } from '@jest/globals';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import EventDetails from '../pages/EventDetails.jsx';
 import { AuthContext } from '../context/AuthContext.jsx';
 import api from '../services/api.js';
 
 describe('EventDetails & Booking Flow (TDD)', () => {
-  it('displays dynamic total price when quantity changes', async () => {
-    jest.spyOn(api, 'get').mockResolvedValueOnce({
-      data: {
-        event: {
-          id: 'ev-1',
-          eventCode: 'KATA-101',
-          name: 'KATA Midnight Concert',
-          description: 'Live electronic music night.',
-          venue: 'Skyline Arena',
-          category: 'Music',
-          dateTime: new Date(Date.now() + 7 * 86400000).toISOString(),
-          ticketPrice: '50.00',
-          totalSeats: 100,
-          availableSeats: 5,
-          image: '',
-        },
-      },
-    });
+  afterEach(() => {
+    cleanup();
+    jest.restoreAllMocks();
+  });
+
+  it('shows free booking when quantity changes', async () => {
+    const event = {
+      id: 'ev-1',
+      eventCode: 'KATA-101',
+      name: 'KATA Midnight Concert',
+      description: 'Live electronic music night.',
+      venue: 'Skyline Arena',
+      category: 'Music',
+      dateTime: new Date(Date.now() + 7 * 86400000).toISOString(),
+      ticketPrice: '50.00',
+      totalSeats: 100,
+      availableSeats: 5,
+      image: '',
+    };
+    const getEvent = jest.spyOn(api, 'get').mockImplementation(() => Promise.resolve({ data: { event } }));
 
     render(
       <AuthContext.Provider value={{ user: { id: 'u1', name: 'Aarav', role: 'USER' }, loading: false }}>
@@ -36,14 +37,14 @@ describe('EventDetails & Booking Flow (TDD)', () => {
       </AuthContext.Provider>
     );
 
-    await waitFor(() => {
-      expect(screen.getByText('KATA Midnight Concert')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('booking-total')).toHaveTextContent('₹50.00');
+    expect(await screen.findByText('KATA Midnight Concert')).toBeInTheDocument();
+    expect(getEvent).toHaveBeenCalledWith('/events/ev-1');
+    expect(screen.getByTestId('booking-total')).toHaveTextContent('Free');
 
     const plusBtn = screen.getByRole('button', { name: /increase tickets/i });
-    await userEvent.click(plusBtn);
-    expect(screen.getByTestId('booking-total')).toHaveTextContent('₹100.00');
+    fireEvent.click(plusBtn);
+    expect(screen.getByTestId('booking-total')).toHaveTextContent('Free');
+    expect(screen.getByTestId('ticket-count')).toHaveTextContent('2');
   });
 
   it('disables booking button when event is sold out', async () => {

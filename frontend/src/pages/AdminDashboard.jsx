@@ -222,7 +222,7 @@ export default function AdminDashboard() {
                       <p className="text-xs font-bold text-blue-300 tabular-nums">
                         {ev.availableSeats}/{ev.totalSeats} left
                       </p>
-                      <p className="text-xs text-slate-400 tabular-nums">{formatMoney(ev.ticketPrice)}</p>
+                      <p className="text-xs font-semibold text-emerald-300">Free admission</p>
                     </div>
                   </div>
                 ))}

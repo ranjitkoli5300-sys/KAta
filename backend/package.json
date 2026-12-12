@@ -26,8 +26,6 @@
     "google-auth-library": "^9.15.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "nodemailer": "^10.6.6",
-    "razorpay": "^2.9.8",
     "zod": "^3.24.1"
   },
   "devDependencies": {

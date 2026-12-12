@@ -14,8 +14,6 @@ export default function ExploreEvents() {
   const [category, setCategory] = useState(searchParams.get('category') || 'All');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
   const [sortBy, setSortBy] = useState('dateTime');
   const [order, setOrder] = useState('asc');
   const [page, setPage] = useState(1);
@@ -33,8 +31,6 @@ export default function ExploreEvents() {
       if (category !== 'All') params.category = category;
       if (startDate) params.startDate = new Date(startDate).toISOString();
       if (endDate) params.endDate = new Date(endDate).toISOString();
-      if (minPrice !== '') params.minPrice = minPrice;
-      if (maxPrice !== '') params.maxPrice = maxPrice;
 
       const res = await api.get('/events/search', { params });
       setEvents(res.data.events || []);
@@ -44,7 +40,7 @@ export default function ExploreEvents() {
     } finally {
       setLoading(false);
     }
-  }, [page, sortBy, order, q, venue, category, startDate, endDate, minPrice, maxPrice]);
+  }, [page, sortBy, order, q, venue, category, startDate, endDate]);
 
   useEffect(() => {
     fetchEvents();
@@ -65,8 +61,6 @@ export default function ExploreEvents() {
     setCategory('All');
     setStartDate('');
     setEndDate('');
-    setMinPrice('');
-    setMaxPrice('');
     setSortBy('dateTime');
     setOrder('asc');
     setPage(1);
@@ -78,7 +72,7 @@ export default function ExploreEvents() {
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-extrabold tracking-tight text-white">Explore Events</h1>
         <p className="text-sm text-slate-400">
-          Filter live KATA experiences by name, venue, category, date range, and ticket price.
+          Find free KATA experiences by name, venue, category, and date range.
         </p>
       </div>
 
@@ -146,7 +140,7 @@ export default function ExploreEvents() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label htmlFor="filter-start" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
               From Date
@@ -180,44 +174,6 @@ export default function ExploreEvents() {
           </div>
 
           <div>
-            <label htmlFor="filter-min-price" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              Min Price ($)
-            </label>
-            <input
-              id="filter-min-price"
-              type="number"
-              min="0"
-              step="0.01"
-              value={minPrice}
-              onChange={(e) => {
-                setMinPrice(e.target.value);
-                setPage(1);
-              }}
-              placeholder="0"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white tabular-nums"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="filter-max-price" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-              Max Price ($)
-            </label>
-            <input
-              id="filter-max-price"
-              type="number"
-              min="0"
-              step="0.01"
-              value={maxPrice}
-              onChange={(e) => {
-                setMaxPrice(e.target.value);
-                setPage(1);
-              }}
-              placeholder="500"
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white tabular-nums"
-            />
-          </div>
-
-          <div>
             <label htmlFor="filter-sort" className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
               Sort By
             </label>
@@ -234,8 +190,6 @@ export default function ExploreEvents() {
             >
               <option value="dateTime:asc">Date: Soonest First</option>
               <option value="dateTime:desc">Date: Latest First</option>
-              <option value="ticketPrice:asc">Price: Low to High</option>
-              <option value="ticketPrice:desc">Price: High to Low</option>
               <option value="name:asc">Name: A to Z</option>
             </select>
           </div>

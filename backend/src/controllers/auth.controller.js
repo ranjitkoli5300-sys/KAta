@@ -2,18 +2,17 @@ import {
   registerSchema,
   loginSchema,
   googleAuthSchema,
-  otpSchema,
-  resendOtpSchema,
   updateProfileSchema,
 } from '../validators/auth.validator.js';
 import {
+  registerUser,
+  loginUser,
   authenticateWithGoogle,
   updateUserProfile,
 } from '../services/auth.service.js';
-import { requestLoginOtp, requestRegistrationOtp, resendOtp, verifyEmailOtp } from '../services/otp.service.js';
 import { signJwt, setAuthCookies, setCsrfCookie, clearAuthCookies, CSRF_COOKIE_NAME } from '../utils/jwt.js';
 
-export function createAuthController(prisma, googleVerifier, emailService) {
+export function createAuthController(prisma, googleVerifier) {
   return {
     getCsrfToken: (req, res) => {
       const csrfToken = setCsrfCookie(res);
@@ -23,30 +22,10 @@ export function createAuthController(prisma, googleVerifier, emailService) {
     register: async (req, res, next) => {
       try {
         const input = registerSchema.parse(req.body);
-        await requestRegistrationOtp(prisma, emailService, input);
-        res.status(202).json({ message: 'Verification code sent to your email.' });
-      } catch (err) {
-        next(err);
-      }
-    },
-
-    resendOtp: async (req, res, next) => {
-      try {
-        const input = resendOtpSchema.parse(req.body);
-        await resendOtp(prisma, emailService, input);
-        res.status(202).json({ message: 'A new verification code has been sent.' });
-      } catch (err) {
-        next(err);
-      }
-    },
-
-    verifyOtp: async (req, res, next) => {
-      try {
-        const input = otpSchema.parse(req.body);
-        const user = await verifyEmailOtp(prisma, input);
+        const user = await registerUser(prisma, input);
         const token = signJwt({ userId: user.id, role: user.role });
         const csrfToken = setAuthCookies(res, token);
-        res.status(200).json({ user, csrfToken });
+        res.status(201).json({ user, csrfToken });
       } catch (err) {
         next(err);
       }
@@ -55,8 +34,10 @@ export function createAuthController(prisma, googleVerifier, emailService) {
     login: async (req, res, next) => {
       try {
         const input = loginSchema.parse(req.body);
-        await requestLoginOtp(prisma, emailService, input);
-        res.status(202).json({ message: 'Verification code sent to your email.' });
+        const user = await loginUser(prisma, input);
+        const token = signJwt({ userId: user.id, role: user.role });
+        const csrfToken = setAuthCookies(res, token);
+        res.status(200).json({ user, csrfToken });
       } catch (err) {
         next(err);
       }

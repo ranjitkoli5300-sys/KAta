@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Search, ArrowRight, Sparkles, ShieldCheck, Zap, Calendar } from 'lucide-react';
 import api from '../services/api.js';
 import EventCard from '../components/events/EventCard.jsx';
-import { EVENT_CATEGORIES, formatDateTime, formatMoney } from '../utils/formatters.js';
+import { EVENT_CATEGORIES, formatDateTime } from '../utils/formatters.js';
 
 export default function Home() {
   const navigate = useNavigate();
@@ -124,7 +124,7 @@ export default function Home() {
                         {formatDateTime(featuredEvent.dateTime)}
                       </span>
                       <span className="font-bold text-white tabular-nums">
-                        {formatMoney(featuredEvent.ticketPrice)}
+                        Free
                       </span>
                     </div>
                   </div>

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@je
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
-import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
+import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 jest.setTimeout(30000);
 
@@ -33,7 +33,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
   });
 
   it('persists users, enforces unique email, hashes passwords, and authenticates via JWT cookie', async () => {
-    const reg = await registerWithOtp(app, request.agent(app), {
+    const reg = await registerWithPassword(request.agent(app), {
       name: 'PG Tester',
       email: 'pgtester@kata.test',
       password: 'Password123!',
@@ -49,7 +49,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     expect(dup.status).toBe(409);
 
     const agent = request.agent(app);
-    const login = await loginWithOtp(app, agent, {
+    const login = await loginWithPassword(agent, {
       email: 'pgtester@kata.test',
       password: 'Password123!',
     });
@@ -60,7 +60,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     expect(me.body.user.email).toBe('pgtester@kata.test');
   });
 
-  it('stores Decimal monetary totals accurately, cancels once, restores seats, and preserves archived event booking history', async () => {
+  it('confirms free bookings, cancels once, restores seats, and preserves archived event booking history', async () => {
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
       data: {
@@ -73,7 +73,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
 
     const adminAgent = request.agent(app);
-    const adminLogin = await loginWithOtp(app, adminAgent, {
+    const adminLogin = await loginWithPassword(adminAgent, {
       email: 'pgadmin@kata.test',
       password: 'AdminPass123!',
     });
@@ -95,15 +95,16 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     const eventId = evRes.body.event.id;
 
     const uAgent = request.agent(app);
-    const uReg = await registerWithOtp(app, uAgent, {
+    const uReg = await registerWithPassword(uAgent, {
       name: 'PG Buyer',
       email: 'pgbuyer@kata.test',
       password: 'UserPass123!',
     });
 
-    const bookRes = await bookPaidTickets(uAgent, eventId, 7, uReg.body.csrfToken);
+    const bookRes = await bookFreeTickets(uAgent, eventId, 7, uReg.body.csrfToken);
     expect(bookRes.status).toBe(201);
-    expect(Number(bookRes.body.booking.totalPrice).toFixed(2)).toBe('139.93');
+    expect(Number(bookRes.body.booking.totalPrice)).toBe(0);
+    expect(bookRes.body.booking.status).toBe('CONFIRMED');
 
     const cancelRes = await uAgent
       .post(`/api/bookings/${bookRes.body.booking.id}/cancel`)
@@ -145,7 +146,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
 
     const adminAgent = request.agent(app);
-    const adminLogin = await loginWithOtp(app, adminAgent, {
+    const adminLogin = await loginWithPassword(adminAgent, {
       email: 'pgadmin2@kata.test',
       password: 'AdminPass123!',
     });
@@ -166,21 +167,21 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     const eventId = evRes.body.event.id;
 
     const u1Agent = request.agent(app);
-    const u1Reg = await registerWithOtp(app, u1Agent, {
+    const u1Reg = await registerWithPassword(u1Agent, {
       name: 'PG User 1',
       email: 'pgu1@kata.test',
       password: 'UserPass123!',
     });
     const u2Agent = request.agent(app);
-    const u2Reg = await registerWithOtp(app, u2Agent, {
+    const u2Reg = await registerWithPassword(u2Agent, {
       name: 'PG User 2',
       email: 'pgu2@kata.test',
       password: 'UserPass123!',
     });
 
     const [r1, r2] = await Promise.all([
-      u1Agent.post(`/api/events/${eventId}/payment-order`).set('X-CSRF-Token', u1Reg.body.csrfToken).send({ tickets: 4 }),
-      u2Agent.post(`/api/events/${eventId}/payment-order`).set('X-CSRF-Token', u2Reg.body.csrfToken).send({ tickets: 4 }),
+      bookFreeTickets(u1Agent, eventId, 4, u1Reg.body.csrfToken),
+      bookFreeTickets(u2Agent, eventId, 4, u2Reg.body.csrfToken),
     ]);
 
     expect([r1.status, r2.status].sort()).toEqual([201, 400]);

@@ -11,10 +11,8 @@ const renderWithAuth = (ui, authOverrides = {}) => {
   const value = {
     user: null,
     loading: false,
-    requestLoginOtp: jest.fn(),
-    requestRegistrationOtp: jest.fn(),
-    resendOtp: jest.fn(),
-    verifyOtp: jest.fn(),
+    loginAccount: jest.fn(),
+    registerAccount: jest.fn(),
     loginWithGoogle: jest.fn(),
     logout: jest.fn(),
     refreshUser: jest.fn(),
@@ -59,31 +57,40 @@ describe('KATA Authentication Pages (TDD)', () => {
     await waitFor(() => {
       expect(screen.getByText(/passwords do not match/i)).toBeInTheDocument();
     });
-    expect(authValue.requestRegistrationOtp).not.toHaveBeenCalled();
+    expect(authValue.registerAccount).not.toHaveBeenCalled();
   });
 
-  it('requests a login code and verifies it before authenticating', async () => {
-    const requestLoginOtp = jest.fn().mockResolvedValue({});
-    const verifyOtp = jest.fn().mockResolvedValue({ name: 'Aarav', role: 'USER' });
-    renderWithAuth(<Login />, { requestLoginOtp, verifyOtp });
+  it('registers directly with email and password', async () => {
+    const registerAccount = jest.fn().mockResolvedValue({ name: 'Aarav', role: 'USER' });
+    renderWithAuth(<Register />, { registerAccount });
+
+    fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Aarav Mehta' } });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'aarav@kata.test' } });
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'Password123!' } });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), { target: { value: 'Password123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /register/i }));
+
+    await waitFor(() => {
+      expect(registerAccount).toHaveBeenCalledWith({
+        name: 'Aarav Mehta',
+        email: 'aarav@kata.test',
+        password: 'Password123!',
+      });
+    });
+  });
+
+  it('logs in directly with email and password', async () => {
+    const loginAccount = jest.fn().mockResolvedValue({ name: 'Aarav', role: 'USER' });
+    renderWithAuth(<Login />, { loginAccount });
 
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'aarav@kata.test' } });
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: 'Password123!' } });
     fireEvent.click(screen.getByRole('button', { name: /login/i }));
 
-    expect(await screen.findByLabelText(/verification code/i)).toBeInTheDocument();
-    expect(requestLoginOtp).toHaveBeenCalledWith({
-      email: 'aarav@kata.test',
-      password: 'Password123!',
-    });
-
-    fireEvent.change(screen.getByLabelText(/verification code/i), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: /verify code and sign in/i }));
     await waitFor(() => {
-      expect(verifyOtp).toHaveBeenCalledWith({
+      expect(loginAccount).toHaveBeenCalledWith({
         email: 'aarav@kata.test',
-        purpose: 'LOGIN',
-        otp: '123456',
+        password: 'Password123!',
       });
     });
   });

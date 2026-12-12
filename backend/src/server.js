@@ -9,7 +9,7 @@ const prisma = getPrisma();
 const app = createApp({ prisma });
 const paymentCleanupTimer = setInterval(() => {
   expirePendingBookings(prisma).catch((err) => {
-    console.error('Failed to release expired payment reservations:', err);
+    console.error('Failed to release legacy pending reservations:', err);
   });
 }, 60 * 1000);
 paymentCleanupTimer.unref();

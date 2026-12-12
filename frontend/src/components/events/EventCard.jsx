@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Calendar, MapPin, Users, ArrowRight } from 'lucide-react';
-import { formatMoney, formatDateTime, isEventPast, isEventSoldOut } from '../../utils/formatters.js';
+import { formatDateTime, isEventPast, isEventSoldOut } from '../../utils/formatters.js';
 
 export default function EventCard({ event }) {
   const past = isEventPast(event.dateTime);
@@ -55,7 +55,7 @@ export default function EventCard({ event }) {
             {event.name}
           </h3>
           <span className="shrink-0 rounded-lg bg-white/5 px-2.5 py-1 text-sm font-bold text-white tabular-nums border border-slate-700/70">
-            {formatMoney(event.ticketPrice)}
+            Free
           </span>
         </div>
 

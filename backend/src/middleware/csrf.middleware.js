@@ -6,8 +6,6 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const CSRF_EXEMPT_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
-  '/api/auth/resend-otp',
-  '/api/auth/verify-otp',
   '/api/auth/google',
 ]);
 

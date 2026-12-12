@@ -16,16 +16,13 @@ const loginSchema = z.object({
 });
 
 export default function Login() {
-  const { requestLoginOtp, resendOtp, verifyOtp, loginWithGoogle } = useAuth();
+  const { loginAccount, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = location.state?.from?.pathname || '/';
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
-  const [emailForOtp, setEmailForOtp] = useState('');
-  const [otp, setOtp] = useState('');
 
   const {
     register,
@@ -38,38 +35,11 @@ export default function Login() {
   const onSubmit = async (values) => {
     setSubmitting(true);
     try {
-      await requestLoginOtp(values);
-      setEmailForOtp(values.email.trim().toLowerCase());
-      setOtpSent(true);
-      toast.success('Verification code sent to your email.');
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Could not send verification code.'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleVerifyOtp = async (event) => {
-    event.preventDefault();
-    setSubmitting(true);
-    try {
-      const user = await verifyOtp({ email: emailForOtp, purpose: 'LOGIN', otp });
+      const user = await loginAccount(values);
       toast.success(`Welcome back to KATA, ${user.name}!`);
       navigate(user.role === 'ADMIN' && redirectTo === '/' ? '/admin' : redirectTo, { replace: true });
     } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Verification failed.'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResendOtp = async () => {
-    setSubmitting(true);
-    try {
-      await resendOtp({ email: emailForOtp, purpose: 'LOGIN' });
-      toast.success('A new verification code was sent.');
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Could not resend verification code.'));
+      toast.error(getApiErrorMessage(err, 'Could not sign in.'));
     } finally {
       setSubmitting(false);
     }
@@ -96,7 +66,6 @@ export default function Login() {
           </p>
         </div>
 
-        {!otpSent ? (
         <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4" noValidate>
           <div>
             <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
@@ -147,52 +116,14 @@ export default function Login() {
             {!submitting && <ArrowRight className="h-4 w-4" />}
           </button>
         </form>
-        ) : (
-          <form onSubmit={handleVerifyOtp} className="mt-7 space-y-4">
-            <p className="text-sm text-slate-300">
-              Enter the 6-digit code sent to <strong className="text-white">{emailForOtp}</strong>.
-            </p>
-            <label htmlFor="login-otp" className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Email verification code
-            </label>
-            <input
-              id="login-otp"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              pattern="[0-9]{6}"
-              value={otp}
-              onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-              required
-              className="w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-3 text-center text-lg tracking-[0.5em] text-white"
-            />
-            <p className="text-xs text-slate-400">The code expires in 10 minutes.</p>
-            <button
-              type="submit"
-              disabled={submitting || otp.length !== 6}
-              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {submitting ? 'Verifying...' : 'Verify code and sign in'}
-            </button>
-            <button
-              type="button"
-              onClick={handleResendOtp}
-              disabled={submitting}
-              className="w-full text-sm font-semibold text-blue-400 hover:text-blue-300 disabled:opacity-60"
-            >
-              Resend code
-            </button>
-          </form>
-        )}
 
-        {!otpSent && <div className="my-6 flex items-center gap-3">
+        <div className="my-6 flex items-center gap-3">
           <div className="h-px flex-1 bg-slate-800" />
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">OR</span>
           <div className="h-px flex-1 bg-slate-800" />
-        </div>}
+        </div>
 
-        {!otpSent && <GoogleAuthButton onCredential={handleGoogleCredential} disabled={submitting} />}
+        <GoogleAuthButton onCredential={handleGoogleCredential} disabled={submitting} />
 
         <p className="mt-6 text-center text-sm text-slate-400">
           Don&apos;t have an account?{' '}

@@ -5,9 +5,6 @@ import cookieParser from 'cookie-parser';
 import { getEnv } from './config/env.js';
 import getPrisma from './config/prisma.js';
 import { createGoogleVerifier } from './utils/googleAuth.js';
-import { createEmailService } from './services/email.service.js';
-import { createRazorpayService } from './services/razorpay.service.js';
-import { createPaymentWebhookController } from './controllers/payment-webhook.controller.js';
 import { createAuthMiddleware } from './middleware/auth.middleware.js';
 import { csrfProtection } from './middleware/csrf.middleware.js';
 import { notFoundHandler, errorHandler } from './middleware/error.middleware.js';
@@ -19,9 +16,6 @@ import { createAdminRouter } from './routes/admin.routes.js';
 export function createApp(options = {}) {
   const prisma = options.prisma || getPrisma();
   const googleVerifier = options.googleVerifier || createGoogleVerifier();
-  const emailService = options.emailService || createEmailService();
-  const paymentGateway = options.paymentGateway || createRazorpayService();
-  const bookingDependencies = { paymentGateway, emailService };
   const { frontendUrl } = getEnv();
 
   const app = express();
@@ -51,12 +45,6 @@ export function createApp(options = {}) {
     })
   );
 
-  app.post(
-    '/api/payments/razorpay/webhook',
-    express.raw({ type: 'application/json' }),
-    createPaymentWebhookController(prisma, paymentGateway, emailService)
-  );
-
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use(csrfProtection);
@@ -67,9 +55,9 @@ export function createApp(options = {}) {
 
   const { authenticate, authorizeRoles } = createAuthMiddleware(prisma);
 
-  app.use('/api/auth', createAuthRouter(prisma, googleVerifier, authenticate, emailService));
-  app.use('/api/events', createEventRouter(prisma, authenticate, authorizeRoles, bookingDependencies));
-  app.use('/api/bookings', createBookingRouter(prisma, authenticate, bookingDependencies));
+  app.use('/api/auth', createAuthRouter(prisma, googleVerifier, authenticate));
+  app.use('/api/events', createEventRouter(prisma, authenticate, authorizeRoles));
+  app.use('/api/bookings', createBookingRouter(prisma, authenticate));
   app.use('/api/admin', createAdminRouter(prisma, authenticate, authorizeRoles));
 
   app.use(notFoundHandler);

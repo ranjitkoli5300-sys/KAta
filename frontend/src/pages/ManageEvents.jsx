@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import api, { getApiErrorMessage } from '../services/api.js';
 import EventFormModal from '../components/admin/EventFormModal.jsx';
 import AddSeatsModal from '../components/admin/AddSeatsModal.jsx';
-import { formatMoney, formatDateTime } from '../utils/formatters.js';
+import { formatDateTime } from '../utils/formatters.js';
 
 export default function ManageEvents() {
   const [events, setEvents] = useState([]);
@@ -136,7 +136,7 @@ export default function ManageEvents() {
               <th className="p-4">Event</th>
               <th className="p-4">Category</th>
               <th className="p-4">Date & Time</th>
-              <th className="p-4">Price</th>
+              <th className="p-4">Admission</th>
               <th className="p-4">Seats</th>
               <th className="p-4 text-right">Actions</th>
             </tr>
@@ -164,7 +164,7 @@ export default function ManageEvents() {
                   </td>
                   <td className="p-4 text-slate-300">{ev.category}</td>
                   <td className="p-4 text-xs text-slate-300">{formatDateTime(ev.dateTime)}</td>
-                  <td className="p-4 font-semibold text-white tabular-nums">{formatMoney(ev.ticketPrice)}</td>
+                  <td className="p-4 font-semibold text-emerald-300">Free</td>
                   <td className="p-4 tabular-nums text-slate-200">
                     {ev.availableSeats} / {ev.totalSeats}
                   </td>

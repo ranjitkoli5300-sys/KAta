@@ -11,7 +11,6 @@ export default defineConfig(({ mode }) => {
     define: {
       __KATA_API_URL__: JSON.stringify(env.VITE_API_URL || 'http://localhost:5000/api'),
       __KATA_GOOGLE_CLIENT_ID__: JSON.stringify(env.VITE_GOOGLE_CLIENT_ID || ''),
-      __KATA_RAZORPAY_KEY_ID__: JSON.stringify(env.VITE_RAZORPAY_KEY_ID || ''),
     },
   };
 });

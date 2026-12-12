@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { AppError } from '../utils/errors.js';
 
-const ALLOWED_SORT_FIELDS = new Set(['dateTime', 'ticketPrice', 'name', 'createdAt']);
+const ALLOWED_SORT_FIELDS = new Set(['dateTime', 'name', 'createdAt']);
 
 function buildOrderBy(sortBy = 'dateTime', order = 'asc') {
   const field = ALLOWED_SORT_FIELDS.has(sortBy) ? sortBy : 'dateTime';
@@ -84,14 +84,6 @@ export async function searchEvents(prisma, query = {}) {
     }
   }
 
-  if (query.minPrice !== undefined && query.minPrice !== '') {
-    where.ticketPrice = { ...(where.ticketPrice || {}), gte: new Prisma.Decimal(query.minPrice) };
-  }
-
-  if (query.maxPrice !== undefined && query.maxPrice !== '') {
-    where.ticketPrice = { ...(where.ticketPrice || {}), lte: new Prisma.Decimal(query.maxPrice) };
-  }
-
   const orderBy = buildOrderBy(query.sortBy, query.order);
 
   const [events, total] = await Promise.all([
@@ -139,7 +131,7 @@ export async function createEvent(prisma, data) {
       venue: data.venue,
       category: data.category,
       dateTime: data.dateTime,
-      ticketPrice: new Prisma.Decimal(data.ticketPrice),
+      ticketPrice: new Prisma.Decimal(0),
       totalSeats: data.totalSeats,
       availableSeats: data.totalSeats,
       image: data.image || null,
@@ -161,9 +153,6 @@ export async function updateEvent(prisma, id, data) {
   }
 
   const updateData = { ...data };
-  if (data.ticketPrice !== undefined) {
-    updateData.ticketPrice = new Prisma.Decimal(data.ticketPrice);
-  }
   if (data.image !== undefined) {
     updateData.image = data.image || null;
   }

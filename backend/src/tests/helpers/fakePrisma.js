@@ -9,7 +9,6 @@ export function createFakePrisma() {
   const users = [];
   const events = [];
   const bookings = [];
-  const emailOtpChallenges = [];
 
   const clone = (obj) => {
     if (obj === null || obj === undefined) return obj;
@@ -99,7 +98,7 @@ export function createFakePrisma() {
   };
 
   const api = {
-    _store: { users, events, bookings, emailOtpChallenges },
+    _store: { users, events, bookings },
 
     user: {
       findUnique: async ({ where, select }) => {
@@ -252,10 +251,7 @@ export function createFakePrisma() {
 
     booking: {
       findUnique: async ({ where, include }) => {
-        const found = bookings.find((b) => (
-          (where.id && b.id === where.id) ||
-          (where.razorpayOrderId && b.razorpayOrderId === where.razorpayOrderId)
-        ));
+        const found = bookings.find((b) => where.id && b.id === where.id);
         if (!found) return null;
         const copy = clone(found);
         if (include?.event) copy.event = clone(events.find((e) => e.id === found.eventId) || null);
@@ -281,12 +277,6 @@ export function createFakePrisma() {
       },
       count: async ({ where } = {}) => (where ? bookings.filter((b) => matchesWhere(b, where)).length : bookings.length),
       create: async ({ data, include }) => {
-        if (data.razorpayOrderId && bookings.some((b) => b.razorpayOrderId === data.razorpayOrderId)) {
-          const err = new Error('Unique constraint failed on the fields: (`razorpayOrderId`)');
-          err.code = 'P2002';
-          err.meta = { target: ['razorpayOrderId'] };
-          throw err;
-        }
         const now = new Date();
         const record = {
           id: data.id || crypto.randomUUID(),
@@ -295,11 +285,7 @@ export function createFakePrisma() {
           tickets: data.tickets,
           totalPrice: new Prisma.Decimal(data.totalPrice),
           status: data.status || 'CONFIRMED',
-          razorpayOrderId: data.razorpayOrderId ?? null,
-          razorpayPaymentId: data.razorpayPaymentId ?? null,
           paymentExpiresAt: data.paymentExpiresAt ?? null,
-          ticketEmailSentAt: data.ticketEmailSentAt ?? null,
-          ticketEmailClaimedAt: data.ticketEmailClaimedAt ?? null,
           bookedAt: data.bookedAt || now,
           cancelledAt: data.cancelledAt ?? null,
           createdAt: now,
@@ -333,57 +319,6 @@ export function createFakePrisma() {
           sumPrice = sumPrice.plus(b.totalPrice);
         }
         return { _sum: { tickets: sumTickets, totalPrice: sumPrice } };
-      },
-    },
-
-    emailOtpChallenge: {
-      findFirst: async ({ where, orderBy } = {}) => {
-        let res = emailOtpChallenges.filter((row) => matchesWhere(row, where));
-        res = applyOrderBy(res, orderBy);
-        return res.length ? clone(res[0]) : null;
-      },
-      count: async ({ where } = {}) => (
-        where ? emailOtpChallenges.filter((row) => matchesWhere(row, where)).length : emailOtpChallenges.length
-      ),
-      create: async ({ data }) => {
-        const record = {
-          id: data.id || crypto.randomUUID(),
-          email: data.email,
-          purpose: data.purpose,
-          name: data.name ?? null,
-          passwordHash: data.passwordHash ?? null,
-          userId: data.userId ?? null,
-          otpHash: data.otpHash,
-          attempts: data.attempts ?? 0,
-          expiresAt: new Date(data.expiresAt),
-          consumedAt: data.consumedAt ?? null,
-          createdAt: data.createdAt || new Date(),
-        };
-        emailOtpChallenges.push(record);
-        return clone(record);
-      },
-      update: async ({ where, data }) => {
-        const idx = emailOtpChallenges.findIndex((row) => row.id === where.id);
-        if (idx === -1) throw new Error('OTP challenge not found');
-        emailOtpChallenges[idx] = { ...emailOtpChallenges[idx], ...data };
-        return clone(emailOtpChallenges[idx]);
-      },
-      updateMany: async ({ where, data }) => {
-        let count = 0;
-        for (let i = 0; i < emailOtpChallenges.length; i++) {
-          if (!matchesWhere(emailOtpChallenges[i], where)) continue;
-          count++;
-          const next = { ...emailOtpChallenges[i] };
-          for (const [key, value] of Object.entries(data)) {
-            if (value && typeof value === 'object' && 'increment' in value) {
-              next[key] += value.increment;
-            } else {
-              next[key] = value;
-            }
-          }
-          emailOtpChallenges[i] = next;
-        }
-        return { count };
       },
     },
 

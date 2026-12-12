@@ -4,7 +4,7 @@
 
 > **Live Demo:** [https://kata-teal.vercel.app/](https://kata-teal.vercel.app/)
 
-KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports email/password authentication with email OTP verification, Google Identity Services OAuth 2.0, Razorpay ticket payments, ticket confirmation email, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard.
+KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports direct email/password authentication, Google Identity Services OAuth 2.0, free instant ticket bookings, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard.
 
 ---
 
@@ -18,7 +18,7 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 6. [API Documentation](#api-documentation)
 7. [Authentication & Security](#authentication--security)
 8. [Google OAuth Setup](#google-oauth-setup)
-9. [Gmail OTP & Razorpay Setup](#gmail-otp--razorpay-setup)
+9. [Free Ticket Bookings](#free-ticket-bookings)
 10. [PostgreSQL Setup & Local Installation](#postgresql-setup--local-installation)
 11. [Environment Variables](#environment-variables)
 12. [Database Migrations & Admin Seeding](#database-migrations--admin-seeding)
@@ -34,11 +34,11 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 ## Features
 
 ### Attendee (`USER`)
-- Register and log in via email and password with `bcryptjs` hashing and Gmail OTP verification.
+- Register and log in directly via email and password with `bcryptjs` hashing.
 - **Continue with Google** via official Google Identity Services (ID token verified server-side).
-- Browse upcoming events, filter by category, venue, date range, and price range, sort, and paginate.
-- View full event details with real-time seat counts and dynamic decimal total calculation.
-- Pay for tickets through Razorpay checkout; seat reservations prevent overselling and confirmed ticket details are emailed.
+- Browse upcoming events, filter by category, venue, and date range, sort, and paginate.
+- View full event details with real-time seat counts.
+- Book tickets for free with immediate confirmation; transactional seat reservations prevent overselling.
 - View personal booking history (`My Bookings`) and cancel eligible reservations before event start with automatic seat restoration.
 - Manage profile details and sign out securely.
 
@@ -55,7 +55,7 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 | Layer | Technologies |
 | --- | --- |
 | **Frontend** | React 18, Vite 6, JavaScript (ES6+), Tailwind CSS 3, React Router DOM 6, Axios, React Hook Form, Zod, Lucide React, Recharts, Sonner |
-| **Backend** | Node.js 20 (ES Modules), Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Nodemailer, Razorpay, Helmet, CORS, Cookie-Parser |
+| **Backend** | Node.js 20 (ES Modules), Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Helmet, CORS, Cookie-Parser |
 | **Database** | PostgreSQL (`DECIMAL(10, 2)` monetary fields, row-level locking, indexed queries) |
 | **Testing** | Jest, Supertest, React Testing Library, `@testing-library/jest-dom`, `@testing-library/user-event` |
 | **CI / Deployment** | GitHub Actions (`.github/workflows/ci.yml`), Vercel (Frontend), Render (Backend), Neon PostgreSQL (Database) |
@@ -69,7 +69,7 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 - **Concurrency & Monetary Integrity**:
   - Ticket booking locks the target `events` row with `SELECT ... FOR UPDATE` inside a PostgreSQL transaction and applies an atomic conditional decrement (`availableSeats >= tickets`).
   - Cancellation locks the `bookings` row, checks ownership and event start time, executes an atomic conditional update (`status = 'CONFIRMED'` -> `'CANCELLED'`), and increments `availableSeats` once.
-  - All monetary math uses `Prisma.Decimal` (`DECIMAL(10, 2)`) to avoid IEEE-754 floating-point errors.
+  - New bookings are free and have a zero total; legacy database price/payment fields are retained for existing records.
 
 ---
 
@@ -150,10 +150,8 @@ Defined in `backend/prisma/schema.prisma`:
 ### Authentication
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | Public | Start local registration and send verification OTP |
-| `POST` | `/api/auth/login` | Public | Validate password and send login OTP |
-| `POST` | `/api/auth/resend-otp` | Public | Resend an OTP subject to cooldown and rate limits |
-| `POST` | `/api/auth/verify-otp` | Public | Verify `{ email, purpose, otp }`; create session cookie |
+| `POST` | `/api/auth/register` | Public | Register and create session cookie |
+| `POST` | `/api/auth/login` | Public | Authenticate with email/password and create session cookie |
 | `POST` | `/api/auth/google` | Public | Verify Google ID token (`{ credential }`); login/register/link `USER` |
 | `GET` | `/api/auth/me` | Authenticated | Return current authenticated user |
 | `PUT` | `/api/auth/profile` | Authenticated | Update user's own `name` and `profileImage` |
@@ -163,7 +161,7 @@ Defined in `backend/prisma/schema.prisma`:
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/events` | Public | List upcoming events (`page`, `limit`, `sortBy`, `order`, `category`) |
-| `GET` | `/api/events/search` | Public | Search/filter (`q`, `venue`, `category`, `startDate`, `endDate`, `minPrice`, `maxPrice`, `sortBy`, `order`, `page`, `limit`) |
+| `GET` | `/api/events/search` | Public | Search/filter (`q`, `venue`, `category`, `startDate`, `endDate`, `sortBy`, `order`, `page`, `limit`) |
 | `GET` | `/api/events/:id` | Public | Retrieve single active event |
 | `POST` | `/api/events` | `ADMIN` | Create event with unique `eventCode` |
 | `PUT` | `/api/events/:id` | `ADMIN` | Update event; validates unique `eventCode` and booked-seat floor |
@@ -173,13 +171,9 @@ Defined in `backend/prisma/schema.prisma`:
 ### Bookings & Admin Analytics
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/events/:id/payment-order` | Authenticated | Create Razorpay INR order and reserve `{ tickets }` for 15 minutes |
-| `POST` | `/api/bookings/verify-payment` | Authenticated | Verify Razorpay checkout signature and confirm booking |
-| `POST` | `/api/payments/razorpay/webhook` | Razorpay | Verify `payment.captured` webhook and confirm/email ticket |
+| `POST` | `/api/events/:id/book` | Authenticated | Confirm a free `{ tickets }` booking immediately |
 | `GET` | `/api/bookings/me` | Authenticated | List current user's bookings with event details |
-| `POST` | `/api/bookings/:id/cancel-pending-payment` | Booking Owner | Release seats for an abandoned/failed checkout |
 | `POST` | `/api/bookings/:id/cancel` | Booking Owner | Transactionally cancel `CONFIRMED` booking before event start & restore seats |
-| `POST` | `/api/bookings/:id/resend-ticket` | Booking Owner | Resend confirmed ticket details by email |
 | `GET` | `/api/admin/dashboard` | `ADMIN` | Stats, revenue, upcoming events, recent bookings, category revenue |
 | `GET` | `/api/admin/events` | `ADMIN` | List all active events for management |
 | `GET` | `/api/admin/bookings` | `ADMIN` | List all platform bookings |
@@ -209,20 +203,7 @@ Defined in `backend/prisma/schema.prisma`:
    - `frontend/.env` as `VITE_GOOGLE_CLIENT_ID=...`
    *(Never expose any Client Secret in `frontend/`.)*
 
-Email/password registration and login require an email OTP. Google Sign-In uses Google's verified email and does not send an additional OTP.
-
----
-
-## Gmail OTP & Razorpay Setup
-
-1. Enable 2-Step Verification for the Gmail account used to send email, then create a Google **App Password**. Use that app password, not the normal Gmail password.
-2. Set backend environment variables `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `EMAIL_FROM`.
-3. Get Razorpay API keys from the Razorpay dashboard and set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` on the backend. Set `VITE_RAZORPAY_KEY_ID` in the frontend to the same Key ID. Keep the Key Secret backend-only.
-4. Configure a Razorpay webhook at `https://your-api-domain/api/payments/razorpay/webhook` for the `payment.captured` event. Set its generated secret as backend `RAZORPAY_WEBHOOK_SECRET`.
-5. Start with Razorpay **Test Mode** keys. Checkout and displayed prices use INR. Seats are held for 15 minutes while payment is pending. The server verifies checkout signatures and webhook signatures before confirming the booking and emailing ticket details.
-6. Apply migrations with `npx prisma migrate deploy` before using the updated app. Ticket details can be emailed again from My Bookings.
-
-Never commit `.env` files or share Gmail App Passwords, Razorpay secrets, or database URLs.
+Email/password registration and login create a session immediately after successful authentication. Google Sign-In remains available and uses Google's verified email. All event bookings are free and confirmed immediately; no payment provider or ticket email configuration is required.
 
 ---
 
@@ -256,11 +237,6 @@ JWT_EXPIRES_IN=1d
 BCRYPT_SALT_ROUNDS=12
 FRONTEND_URL=http://localhost:5173
 GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
-GMAIL_USER=your_gmail_address@gmail.com
-GMAIL_APP_PASSWORD=your_16_character_google_app_password
-EMAIL_FROM=KATA Tickets <your_gmail_address@gmail.com>
-RAZORPAY_KEY_ID=rzp_test_your_key_id
-RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 ADMIN_NAME=KATA Admin
 ADMIN_EMAIL=admin@kataevents.com
 ADMIN_PASSWORD=ReplaceWithStrongAdminPassword123!
@@ -270,7 +246,6 @@ ADMIN_PASSWORD=ReplaceWithStrongAdminPassword123!
 ```env
 VITE_API_URL=http://localhost:5000/api
 VITE_GOOGLE_CLIENT_ID=your_google_oauth_client_id.apps.googleusercontent.com
-VITE_RAZORPAY_KEY_ID=rzp_test_your_key_id
 ```
 
 ---
@@ -323,26 +298,21 @@ npm --prefix frontend run build
 Below are the **exact** verification runs executed in this workspace:
 
 ### 1. Backend Unit & Supertest API Suite (`npm --prefix backend run test:unit`)
-- **Result**: **5 test suites passed, 5 total — 33 tests passed, 33 total** (exit code `0`)
-  - `src/tests/unit/auth.test.js`: 13 passed (registration, duplicate email 409, login, invalid password, missing/invalid JWT, Google registration/login/existing user, invalid Google token, unverified Google email, `LOCAL` -> `BOTH` linking preserving `ADMIN` role & local login, Google cannot create `ADMIN`, logout + cookie clearing)
-  - `src/tests/unit/events.test.js`: 7 passed (Admin create event, User 403 forbidden, duplicate `eventCode` 409, update & `eventCode` conflict, positive integer `add-seats`, safe archive on delete when bookings exist vs hard delete when empty, search & combined filters)
-  - `src/tests/unit/bookings.test.js`: 9 passed (booking + exact decimal price + seat decrement, zero/negative/decimal ticket rejection, insufficient seats rejection without seat mutation, past event rejection, own bookings + 401 unauthenticated check, owner cancellation + single seat restoration + double-cancel rejection, unauthorized 403 cancel, cancel after event start rejection, concurrent booking protection)
-  - `src/tests/unit/money.test.js`: 2 passed (`19.99 * 7 = 139.93`, `64.99 * 3 = 194.97`)
-  - `src/tests/unit/admin.test.js`: 2 passed (User 403 on admin routes, accurate stats/revenue/upcomingEvents/recentBookings/users)
+- **Result**: **4 test suites passed, 34 tests passed** (exit code `0`)
+  - Authentication tests cover direct registration/login, Google Sign-In, session cookies, and authorization.
+  - Event tests cover free event creation, search, seat management, and archival.
+  - Booking tests cover instant zero-cost confirmation, availability/concurrency, cancellation, and removed payment/email endpoints.
+  - Admin tests cover access controls and dashboard/bookings/users.
 - *Scope note*: `test:unit` exercises the real Express app, Zod validators, JWT/CSRF/RBAC middleware, `bcryptjs`, and services against a dependency-injected stateful repository test double (`fakePrisma.js`).
 
 ### 2. Backend PostgreSQL Integration Suite (`npm --prefix backend run test:integration`)
-- **Result**: **1 test suite passed, 1 total — 3 tests passed, 3 total** (exit code `0`, executed against a live Neon PostgreSQL database after `npx prisma migrate deploy`)
-  - `src/tests/integration/postgres.integration.test.js`:
-    - User persistence, unique email enforcement (`409`), bcrypt password hashing, and JWT cookie authentication (`5268 ms`)
-    - Exact `Decimal(10,2)` monetary total storage (`19.99 * 7 = 139.93`), single seat restoration on cancellation, double-cancel rejection (`400`), and safe event archival (`isDeleted = true`) preserving booking history (`21832 ms`)
-    - Concurrent booking overselling protection via PostgreSQL `SELECT ... FOR UPDATE` row locking under parallel requests (`9994 ms`)
+- **Result**: Not rerun for this update. Use a dedicated test database; the suite clears its configured tables.
 
 ### 3. Frontend Jest + React Testing Library (`npm --prefix frontend test`)
-- **Result**: **3 test suites passed, 3 total — 5 tests passed, 5 total** (exit code `0`)
-  - `src/__tests__/AuthPages.test.jsx`: 2 passed (KATA branding, Login show/hide password toggle, Continue with Google button, Register confirm-password mismatch validation)
-  - `src/__tests__/EventBooking.test.jsx`: 2 passed (Dynamic total price update on ticket increment, disabled button on sold-out event)
-  - `src/__tests__/AdminDashboard.test.jsx`: 1 passed (KPI revenue formatting, upcoming event & recent booking rendering)
+- **Result**: **3 test suites, 7 tests passed** across the auth, event booking, and admin dashboard tests.
+  - Authentication pages verify direct registration/login and confirm-password validation.
+  - Event details verify free booking and sold-out behavior.
+  - Admin dashboard verifies event and booking summaries.
 
 ### 4. Frontend Production Build (`npm --prefix frontend run build`)
 - **Result**: **Passed** (`vite build` exit code `0`, `2093 modules transformed`, output written to `frontend/dist/`).
@@ -373,10 +343,10 @@ Rendered screenshots captured from the production Vite build (`screenshots/`):
    - Run `npx prisma migrate deploy` and `npm run prisma:seed` against that `DATABASE_URL`.
 2. **Render (Backend API)**:
    - Connect the repository using `render.yaml` (`rootDir: backend`, `buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy`, `startCommand: npm start`, `healthCheckPath: /api/health`).
-   - Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL=https://your-app.vercel.app`, `GOOGLE_CLIENT_ID`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `EMAIL_FROM`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+   - Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL=https://your-app.vercel.app`, `GOOGLE_CLIENT_ID`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 3. **Vercel (Frontend SPA)**:
    - Import the repository with Root Directory set to `frontend/` (`frontend/vercel.json` handles SPA client-side route rewrites).
-   - Set `VITE_API_URL=https://your-kata-api.onrender.com/api`, `VITE_GOOGLE_CLIENT_ID`, and `VITE_RAZORPAY_KEY_ID`.
+   - Set `VITE_API_URL=https://your-kata-api.onrender.com/api` and `VITE_GOOGLE_CLIENT_ID`.
 4. **Google Cloud Console**:
    - Add your `https://your-app.vercel.app` domain to Authorized JavaScript Origins.
 

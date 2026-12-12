@@ -12,10 +12,6 @@ const eventFormSchema = z.object({
   venue: z.string().trim().min(2, 'Venue is required').max(200),
   category: z.string().trim().min(2, 'Category is required'),
   dateTime: z.string().min(1, 'Date and time is required'),
-  ticketPrice: z
-    .string()
-    .trim()
-    .refine((v) => /^\d+(\.\d{1,2})?$/.test(v) && Number(v) >= 0, 'Enter a valid price (e.g. 49.99)'),
   totalSeats: z.coerce.number().int('Must be a whole number').min(1, 'At least 1 seat required'),
   image: z.string().trim().url('Enter a valid URL').or(z.literal('')).optional(),
 });
@@ -46,7 +42,6 @@ export default function EventFormModal({ open, initialEvent, loading, onClose, o
       venue: '',
       category: 'Music',
       dateTime: '',
-      ticketPrice: '49.00',
       totalSeats: 100,
       image: '',
     },
@@ -62,7 +57,6 @@ export default function EventFormModal({ open, initialEvent, loading, onClose, o
           venue: initialEvent.venue || '',
           category: initialEvent.category || 'Music',
           dateTime: toDateTimeLocal(initialEvent.dateTime),
-          ticketPrice: String(Number(initialEvent.ticketPrice || 0).toFixed(2)),
           totalSeats: initialEvent.totalSeats || 100,
           image: initialEvent.image || '',
         });
@@ -74,7 +68,6 @@ export default function EventFormModal({ open, initialEvent, loading, onClose, o
           venue: '',
           category: 'Music',
           dateTime: '',
-          ticketPrice: '49.00',
           totalSeats: 100,
           image: '',
         });
@@ -193,19 +186,6 @@ export default function EventFormModal({ open, initialEvent, loading, onClose, o
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="ev-price" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Ticket Price (USD)
-              </label>
-              <input
-                id="ev-price"
-                {...register('ticketPrice')}
-                placeholder="49.99"
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white tabular-nums"
-              />
-              {errors.ticketPrice && <p className="mt-1 text-xs text-rose-400">{errors.ticketPrice.message}</p>}
-            </div>
-
-            <div>
               <label htmlFor="ev-seats" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
                 Total Seats
               </label>
@@ -218,6 +198,9 @@ export default function EventFormModal({ open, initialEvent, loading, onClose, o
               />
               {errors.totalSeats && <p className="mt-1 text-xs text-rose-400">{errors.totalSeats.message}</p>}
             </div>
+            <p className="self-end pb-3 text-sm font-semibold text-emerald-300">
+              All KATA event bookings are free.
+            </p>
           </div>
 
           <div>

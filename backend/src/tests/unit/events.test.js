@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
-import { bookPaidTickets, createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
+import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 describe('Event Management & Discovery API (TDD)', () => {
   let prisma;
@@ -30,14 +30,14 @@ describe('Event Management & Discovery API (TDD)', () => {
     });
 
     adminAgent = request.agent(app);
-    const adminLogin = await loginWithOtp(app, adminAgent, {
+    const adminLogin = await loginWithPassword(adminAgent, {
       email: 'admin@kata.test',
       password: 'AdminPass123!',
     });
     adminCsrf = adminLogin.body.csrfToken;
 
     userAgent = request.agent(app);
-    const userReg = await registerWithOtp(app, userAgent, {
+    const userReg = await registerWithPassword(userAgent, {
       name: 'Regular User',
       email: 'user@kata.test',
       password: 'UserPass123!',
@@ -67,7 +67,7 @@ describe('Event Management & Discovery API (TDD)', () => {
       totalSeats: 150,
       availableSeats: 150,
     });
-    expect(Number(res.body.event.ticketPrice)).toBe(99.5);
+    expect(Number(res.body.event.ticketPrice)).toBe(0);
   });
 
   it('forbids normal USER from creating an event (403)', async () => {
@@ -138,7 +138,7 @@ describe('Event Management & Discovery API (TDD)', () => {
 
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.event.name).toBe('Event One Updated');
-    expect(Number(updateRes.body.event.ticketPrice)).toBe(75);
+    expect(Number(updateRes.body.event.ticketPrice)).toBe(0);
 
     const conflictRes = await adminAgent
       .put(`/api/events/${e1.body.event.id}`)
@@ -204,7 +204,7 @@ describe('Event Management & Discovery API (TDD)', () => {
       totalSeats: 30,
     });
 
-    await bookPaidTickets(userAgent, bookedEv.body.event.id, 2, userCsrf);
+    await bookFreeTickets(userAgent, bookedEv.body.event.id, 2, userCsrf);
 
     const delBooked = await adminAgent
       .delete(`/api/events/${bookedEv.body.event.id}`)
@@ -221,7 +221,7 @@ describe('Event Management & Discovery API (TDD)', () => {
     expect(myBookings.body.bookings[0].event.name).toBe('Booked Event');
   });
 
-  it('supports search and combined filters (name, venue, category, date range, price range)', async () => {
+  it('supports search and combined filters (name, venue, category, and date range)', async () => {
     await adminAgent.post('/api/events').set('X-CSRF-Token', adminCsrf).send({
       eventCode: 'KATA-S1',
       name: 'Neon Synth Night',
@@ -254,7 +254,7 @@ describe('Event Management & Discovery API (TDD)', () => {
     expect(byVenue.body.events[0].eventCode).toBe('KATA-S2');
 
     const combined = await request(app).get(
-      `/api/events/search?category=Music&minPrice=30&maxPrice=60&startDate=${futureIso(1)}&endDate=${futureIso(10)}`
+      `/api/events/search?category=Music&startDate=${futureIso(1)}&endDate=${futureIso(10)}`
     );
     expect(combined.status).toBe(200);
     expect(combined.body.events).toHaveLength(1);

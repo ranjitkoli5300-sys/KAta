@@ -41,23 +41,15 @@ export function AuthProvider({ children }) {
     };
   }, [refreshUser]);
 
-  const requestRegistrationOtp = async (payload) => {
+  const registerAccount = async (payload) => {
     const res = await api.post('/auth/register', payload);
-    return res.data;
+    setUser(res.data.user);
+    if (res.data.csrfToken) setCsrfToken(res.data.csrfToken);
+    return res.data.user;
   };
 
-  const requestLoginOtp = async (payload) => {
+  const loginAccount = async (payload) => {
     const res = await api.post('/auth/login', payload);
-    return res.data;
-  };
-
-  const resendOtp = async (payload) => {
-    const res = await api.post('/auth/resend-otp', payload);
-    return res.data;
-  };
-
-  const verifyOtp = async (payload) => {
-    const res = await api.post('/auth/verify-otp', payload);
     setUser(res.data.user);
     if (res.data.csrfToken) setCsrfToken(res.data.csrfToken);
     return res.data.user;
@@ -89,10 +81,8 @@ export function AuthProvider({ children }) {
       value={{
         user,
         loading,
-        requestRegistrationOtp,
-        requestLoginOtp,
-        resendOtp,
-        verifyOtp,
+        registerAccount,
+        loginAccount,
         loginWithGoogle,
         updateProfile,
         logout,

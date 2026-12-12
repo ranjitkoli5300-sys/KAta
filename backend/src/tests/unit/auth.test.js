@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
-import { createTestApp, loginWithOtp, registerWithOtp } from '../helpers/testServices.js';
+import { createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 describe('Authentication & Google OAuth API (TDD)', () => {
   let prisma;
@@ -17,14 +17,14 @@ describe('Authentication & Google OAuth API (TDD)', () => {
 
   it('registers a new user with default USER role and never exposes password hash', async () => {
     const agent = request.agent(app);
-    const res = await registerWithOtp(app, agent, {
+    const res = await registerWithPassword(agent, {
       name: 'Aarav Mehta',
       email: 'aarav@example.com',
       password: 'Password123!',
       role: 'ADMIN', // must be ignored
     });
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.user).toMatchObject({
       name: 'Aarav Mehta',
       email: 'aarav@example.com',
@@ -36,39 +36,8 @@ describe('Authentication & Google OAuth API (TDD)', () => {
     expect(res.headers['set-cookie'].some((c) => c.startsWith('kata_token='))).toBe(true);
   });
 
-  it('creates a local account only after a valid emailed OTP is verified', async () => {
-    const email = 'otp-register@example.com';
-    const challenge = await request(app).post('/api/auth/register').send({
-      name: 'OTP User',
-      email,
-      password: 'Password123!',
-    });
-
-    expect(challenge.status).toBe(202);
-    expect(prisma._store.users).toHaveLength(0);
-    expect(challenge.headers['set-cookie']).toBeUndefined();
-
-    const otp = app.locals.testServices.getOtp(email, 'REGISTER');
-    const invalid = await request(app).post('/api/auth/verify-otp').send({
-      email,
-      purpose: 'REGISTER',
-      otp: otp === '000000' ? '000001' : '000000',
-    });
-    expect(invalid.status).toBe(400);
-    expect(prisma._store.users).toHaveLength(0);
-
-    const verified = await request(app).post('/api/auth/verify-otp').send({
-      email,
-      purpose: 'REGISTER',
-      otp,
-    });
-    expect(verified.status).toBe(200);
-    expect(verified.body.user.email).toBe(email);
-    expect(prisma._store.users).toHaveLength(1);
-  });
-
   it('rejects duplicate email registration with 409', async () => {
-    await registerWithOtp(app, request.agent(app), {
+    await registerWithPassword(request.agent(app), {
       name: 'Aarav',
       email: 'dup@example.com',
       password: 'Password123!',
@@ -84,13 +53,13 @@ describe('Authentication & Google OAuth API (TDD)', () => {
   });
 
   it('logs in existing user with valid email and password', async () => {
-    await registerWithOtp(app, request.agent(app), {
+    await registerWithPassword(request.agent(app), {
       name: 'Maya Patel',
       email: 'maya@example.com',
       password: 'Password123!',
     });
 
-    const res = await loginWithOtp(app, request.agent(app), {
+    const res = await loginWithPassword(request.agent(app), {
       email: 'maya@example.com',
       password: 'Password123!',
     });
@@ -102,7 +71,7 @@ describe('Authentication & Google OAuth API (TDD)', () => {
   });
 
   it('rejects login with invalid password', async () => {
-    await registerWithOtp(app, request.agent(app), {
+    await registerWithPassword(request.agent(app), {
       name: 'Maya Patel',
       email: 'maya@example.com',
       password: 'Password123!',
@@ -114,6 +83,14 @@ describe('Authentication & Google OAuth API (TDD)', () => {
     });
 
     expect(res.status).toBe(401);
+  });
+
+  it('does not expose removed email verification endpoints', async () => {
+    const resend = await request(app).post('/api/auth/resend-otp').send({});
+    const verify = await request(app).post('/api/auth/verify-otp').send({});
+
+    expect(resend.status).toBe(404);
+    expect(verify.status).toBe(404);
   });
 
   it('returns 401 on GET /api/auth/me when token is missing', async () => {
@@ -221,7 +198,7 @@ describe('Authentication & Google OAuth API (TDD)', () => {
     expect(googleRes.body.user.authProvider).toBe('BOTH');
 
     // Local login still works
-    const localRes = await loginWithOtp(app, request.agent(app), {
+    const localRes = await loginWithPassword(request.agent(app), {
       email: 'admin@kataevents.com',
       password: 'AdminSecret123!',
     });
@@ -248,7 +225,7 @@ describe('Authentication & Google OAuth API (TDD)', () => {
 
   it('logs out authenticated user and clears cookie', async () => {
     const agent = request.agent(app);
-    const reg = await registerWithOtp(app, agent, {
+    const reg = await registerWithPassword(agent, {
       name: 'Logout User',
       email: 'logout@example.com',
       password: 'Password123!',

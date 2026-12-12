@@ -1,13 +1,5 @@
 import { z } from 'zod';
 
-const priceField = z
-  .union([z.number(), z.string()])
-  .transform((v) => String(v).trim())
-  .refine(
-    (v) => /^\d+(\.\d{1,2})?$/.test(v) && Number(v) >= 0,
-    'Ticket price must be a non-negative amount with up to 2 decimal places'
-  );
-
 export const createEventSchema = z.object({
   eventCode: z
     .string()
@@ -20,7 +12,6 @@ export const createEventSchema = z.object({
   venue: z.string().trim().min(2, 'Venue is required').max(200),
   category: z.string().trim().min(2, 'Category is required').max(60),
   dateTime: z.coerce.date({ invalid_type_error: 'Valid event date and time is required' }),
-  ticketPrice: priceField,
   totalSeats: z.coerce.number().int('Total seats must be a whole number').min(1, 'Total seats must be at least 1'),
   image: z.string().trim().url('Image must be a valid URL').or(z.literal('')).optional(),
 });
@@ -39,7 +30,6 @@ export const updateEventSchema = z
     venue: z.string().trim().min(2).max(200).optional(),
     category: z.string().trim().min(2).max(60).optional(),
     dateTime: z.coerce.date().optional(),
-    ticketPrice: priceField.optional(),
     totalSeats: z.coerce.number().int().min(1).optional(),
     image: z.string().trim().url().or(z.literal('')).optional(),
   })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, MapPin, Ticket, XCircle, ArrowRight, Mail } from 'lucide-react';
+import { Calendar, MapPin, Ticket, XCircle, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import api, { getApiErrorMessage } from '../services/api.js';
 import CancelBookingModal from '../components/bookings/CancelBookingModal.jsx';
@@ -11,7 +11,6 @@ export default function MyBookings() {
   const [loading, setLoading] = useState(true);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [cancelling, setCancelling] = useState(false);
-  const [resendingBookingId, setResendingBookingId] = useState(null);
 
   const loadBookings = async () => {
     setLoading(true);
@@ -42,18 +41,6 @@ export default function MyBookings() {
       toast.error(getApiErrorMessage(err, 'Failed to cancel booking.'));
     } finally {
       setCancelling(false);
-    }
-  };
-
-  const handleResendTicket = async (bookingId) => {
-    setResendingBookingId(bookingId);
-    try {
-      const res = await api.post(`/bookings/${bookingId}/resend-ticket`);
-      toast.success(res.data.message);
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, 'Could not resend ticket details.'));
-    } finally {
-      setResendingBookingId(null);
     }
   };
 
@@ -158,9 +145,9 @@ export default function MyBookings() {
                     <p className="text-base font-bold text-white tabular-nums">{booking.tickets}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-slate-400">{isPending ? 'Total Due' : 'Total Paid'}</p>
+                    <p className="text-xs text-slate-400">Booking amount</p>
                     <p className="text-base font-bold text-white tabular-nums">
-                      {formatMoney(booking.totalPrice)}
+                      {Number(booking.totalPrice) === 0 ? 'Free' : formatMoney(booking.totalPrice)}
                     </p>
                   </div>
                   <div>
@@ -170,15 +157,6 @@ export default function MyBookings() {
 
                   {isConfirmed && (
                     <>
-                      <button
-                        type="button"
-                        disabled={resendingBookingId === booking.id}
-                        onClick={() => handleResendTicket(booking.id)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 px-4 py-2 text-xs font-semibold text-blue-300 hover:bg-blue-500/20 disabled:opacity-40 transition"
-                      >
-                        <Mail className="h-4 w-4" />
-                        {resendingBookingId === booking.id ? 'Sending...' : 'Email Ticket'}
-                      </button>
                       <button
                         type="button"
                         disabled={!canCancel}
