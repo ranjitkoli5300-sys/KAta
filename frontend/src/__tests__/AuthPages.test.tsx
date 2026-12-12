@@ -1,6 +1,7 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { LandingPage } from '../App.tsx';
 import Login from '../pages/Login.tsx';
 import Register from '../pages/Register.tsx';
 import { AuthContext } from '../context/AuthContext.tsx';
@@ -29,6 +30,17 @@ const renderWithAuth = (ui, authOverrides = {}) => {
 };
 
 describe('KATA Authentication Pages (TDD)', () => {
+  it('shows the login page for signed-out visitors at the home URL', () => {
+    renderWithAuth(
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<Login />} />
+      </Routes>
+    );
+
+    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+  });
+
   it('renders KATA branded Login page with Welcome back heading, password toggle, and Continue with Google button', async () => {
     renderWithAuth(<Login />);
     expect(screen.getByText('KATA')).toBeInTheDocument();
