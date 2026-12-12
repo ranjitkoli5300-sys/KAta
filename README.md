@@ -4,7 +4,7 @@
 
 > **Live Demo:** [https://kata-teal.vercel.app/](https://kata-teal.vercel.app/)
 
-KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports direct email/password authentication, Google Identity Services OAuth 2.0, free instant ticket bookings, role-based access control (`USER` and `ADMIN`), advanced event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard.
+KATA is a full-stack event discovery and ticket booking platform engineered with React, Vite, Tailwind CSS, Express.js, Prisma ORM, and PostgreSQL. It supports direct email/password authentication, Google Identity Services OAuth 2.0, instant ticket bookings with price snapshots, role-based access control (`USER` and `ADMIN`), event search and filtering, concurrency-safe seat reservations, cancellations, and an Admin analytics dashboard. Bookings are confirmed immediately; no payment is collected.
 
 ---
 
@@ -18,7 +18,7 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 6. [API Documentation](#api-documentation)
 7. [Authentication & Security](#authentication--security)
 8. [Google OAuth Setup](#google-oauth-setup)
-9. [Free Ticket Bookings](#free-ticket-bookings)
+9. [Ticket Pricing and Bookings](#ticket-pricing-and-bookings)
 10. [PostgreSQL Setup & Local Installation](#postgresql-setup--local-installation)
 11. [Environment Variables](#environment-variables)
 12. [Database Migrations & Admin Seeding](#database-migrations--admin-seeding)
@@ -36,15 +36,15 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 ### Attendee (`USER`)
 - Register and log in directly via email and password with `bcryptjs` hashing.
 - **Continue with Google** via official Google Identity Services (ID token verified server-side).
-- Browse upcoming events, filter by category, venue, and date range, sort, and paginate.
+- Browse upcoming events, filter by category, venue, date range, and ticket price, sort, and paginate.
 - View full event details with real-time seat counts.
-- Book tickets for free with immediate confirmation; transactional seat reservations prevent overselling.
+- Book tickets with immediate confirmation; the event price is snapshotted for the selected quantity, but no payment is collected. Transactional seat reservations prevent overselling.
 - View personal booking history (`My Bookings`) and cancel eligible reservations before event start with automatic seat restoration.
 - Manage profile details and sign out securely.
 
 ### Organizer (`ADMIN`)
-- Protected Admin Dashboard with KPI cards (`Total Revenue`, `Tickets Sold`, `Total Bookings`, `Active Events`, `Registered Users`).
-- Interactive category revenue chart powered by Recharts.
+- Protected Admin Dashboard with KPI cards (`Booked Value (not collected)`, `Tickets Sold`, `Total Bookings`, `Active Events`, `Registered Users`).
+- Interactive category booked-value chart powered by Recharts (amounts are not collected).
 - View upcoming events, recent/all bookings, and registered user directory.
 - Full Event Management (`Manage Events`): create events with unique `eventCode`, edit details, add seats (`+Seats`), and safely delete/archive events (preserving booking history whenever bookings exist).
 
@@ -54,8 +54,8 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 
 | Layer | Technologies |
 | --- | --- |
-| **Frontend** | React 18, Vite 6, JavaScript (ES6+), Tailwind CSS 3, React Router DOM 6, Axios, React Hook Form, Zod, Lucide React, Recharts, Sonner |
-| **Backend** | Node.js 20 (ES Modules), Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Helmet, CORS, Cookie-Parser |
+| **Frontend** | React 18, TypeScript, Vite 6, Tailwind CSS 3, React Router DOM 6, Axios, React Hook Form, Zod, Lucide React, Recharts, Sonner |
+| **Backend** | Node.js 20 (ES Modules), TypeScript, Express.js, Prisma ORM 6, Zod, `bcryptjs`, `jsonwebtoken`, `google-auth-library`, Helmet, CORS, Cookie-Parser |
 | **Database** | PostgreSQL (`DECIMAL(10, 2)` monetary fields, row-level locking, indexed queries) |
 | **Testing** | Jest, Supertest, React Testing Library, `@testing-library/jest-dom`, `@testing-library/user-event` |
 | **CI / Deployment** | GitHub Actions (`.github/workflows/ci.yml`), Vercel (Frontend), Render (Backend), Neon PostgreSQL (Database) |
@@ -65,11 +65,12 @@ KATA is a full-stack event discovery and ticket booking platform engineered with
 ## Architecture
 
 - **Frontend SPA (`frontend/`)**: Uses `AuthContext` for session hydration (`GET /api/auth/me`) and CSRF token bootstrapping (`GET /api/auth/csrf-token`). All API requests go through a centralized Axios client (`withCredentials: true`) that automatically attaches `X-CSRF-Token` on state-changing requests.
-- **REST API (`backend/`)**: Clean layered separation across `routes/` -> `controllers/` -> `services/` -> `Prisma`. Input validation is enforced via Zod schemas (`validators/`), errors are normalized in `error.middleware.js`, and business invariants run inside `prisma.$transaction`.
+- **REST API (`backend/`)**: Clean layered separation across `routes/` -> `controllers/` -> `services/` -> `Prisma`. Input validation is enforced via Zod schemas (`validators/`), errors are normalized in `error.middleware.ts`, and business invariants run inside `prisma.$transaction`.
 - **Concurrency & Monetary Integrity**:
   - Ticket booking locks the target `events` row with `SELECT ... FOR UPDATE` inside a PostgreSQL transaction and applies an atomic conditional decrement (`availableSeats >= tickets`).
   - Cancellation locks the `bookings` row, checks ownership and event start time, executes an atomic conditional update (`status = 'CONFIRMED'` -> `'CANCELLED'`), and increments `availableSeats` once.
-  - New bookings are free and have a zero total; legacy database price/payment fields are retained for existing records.
+  - Booking totals are calculated from the event's ticket price while the event row is locked; the resulting amount is stored on the booking and remains unchanged if the event price later changes.
+  - Bookings are confirmed immediately without a payment gateway. Dashboard booked value is not money collected.
 
 ---
 
@@ -84,9 +85,9 @@ KATA/
 │   │   │   ├── migration_lock.toml
 │   │   │   └── 20261211000000_init/migration.sql
 │   │   ├── schema.prisma
-│   │   └── seed.js
+│   │   └── seed.ts
 │   ├── src/
-│   │   ├── config/          # env.js, prisma.js
+│   │   ├── config/          # env.ts, prisma.ts
 │   │   ├── controllers/     # auth, event, booking, admin controllers
 │   │   ├── middleware/      # auth/RBAC, CSRF protection, error handler
 │   │   ├── routes/          # Express route definitions
@@ -95,10 +96,10 @@ KATA/
 │   │   │   ├── helpers/     # Stateful unit-test Prisma double
 │   │   │   ├── integration/ # Real PostgreSQL integration tests
 │   │   │   └── unit/        # TDD unit & Supertest API tests
-│   │   ├── utils/           # money.js, jwt.js, googleAuth.js, errors.js
+│   │   ├── utils/           # jwt.ts, googleAuth.ts, errors.ts
 │   │   ├── validators/      # Zod request schemas
-│   │   ├── app.js
-│   │   └── server.js
+│   │   ├── app.ts
+│   │   └── server.ts
 │   ├── .env.example
 │   ├── jest.config.js
 │   └── package.json
@@ -116,7 +117,7 @@ KATA/
 │   │   ├── pages/           # Home, ExploreEvents, EventDetails, Login, Register, MyBookings, Profile, AdminDashboard, ManageEvents, NotFound
 │   │   ├── routes/          # ProtectedRoute, AdminRoute
 │   │   ├── services/        # Axios instance & CSRF/error helpers
-│   │   └── utils/           # env.js, formatters.js
+│   │   └── utils/           # env.ts, formatters.ts
 │   ├── .env.example
 │   ├── vercel.json
 │   └── package.json
@@ -135,7 +136,7 @@ Defined in `backend/prisma/schema.prisma`:
 
 - **`User` (`users`)**: `id` (UUID), `name`, `email` (unique), `password` (nullable for Google-only users), `googleId` (unique, nullable), `profileImage` (nullable), `authProvider` (`LOCAL | GOOGLE | BOTH`), `role` (`USER | ADMIN`, default `USER`), `createdAt`, `updatedAt`.
 - **`Event` (`events`)**: `id` (UUID), `eventCode` (unique), `name`, `description`, `venue`, `category`, `dateTime`, `ticketPrice` (`Decimal(10, 2)`), `totalSeats`, `availableSeats`, `image` (nullable), `isDeleted` (boolean soft-archive flag), `createdAt`, `updatedAt`. Indexed on `category`, `dateTime`, `(isDeleted, dateTime)`, and `ticketPrice`.
-- **`Booking` (`bookings`)**: `id` (UUID), `userId` (FK -> `users.id`, `onDelete: Restrict`), `eventId` (FK -> `events.id`, `onDelete: Restrict`), `tickets`, `totalPrice` (`Decimal(10, 2)`), `status` (`CONFIRMED | CANCELLED`), `bookedAt`, `cancelledAt`, `createdAt`, `updatedAt`. Indexed on `userId`, `eventId`, `status`, and `bookedAt`.
+- **`Booking` (`bookings`)**: `id` (UUID), `userId` (FK -> `users.id`, `onDelete: Restrict`), `eventId` (FK -> `events.id`, `onDelete: Restrict`), `tickets`, `totalPrice` (`Decimal(10, 2)` price snapshot), `status` (`CONFIRMED | CANCELLED`), `bookedAt`, `cancelledAt`, `createdAt`, `updatedAt`. Indexed on `userId`, `eventId`, `status`, and `bookedAt`.
 
 ---
 
@@ -161,7 +162,7 @@ Defined in `backend/prisma/schema.prisma`:
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/events` | Public | List upcoming events (`page`, `limit`, `sortBy`, `order`, `category`) |
-| `GET` | `/api/events/search` | Public | Search/filter (`q`, `venue`, `category`, `startDate`, `endDate`, `sortBy`, `order`, `page`, `limit`) |
+| `GET` | `/api/events/search` | Public | Search/filter (`q`, `venue`, `category`, `startDate`, `endDate`, `minPrice`, `maxPrice`, `sortBy`, `order`, `page`, `limit`) |
 | `GET` | `/api/events/:id` | Public | Retrieve single active event |
 | `POST` | `/api/events` | `ADMIN` | Create event with unique `eventCode` |
 | `PUT` | `/api/events/:id` | `ADMIN` | Update event; validates unique `eventCode` and booked-seat floor |
@@ -171,10 +172,10 @@ Defined in `backend/prisma/schema.prisma`:
 ### Bookings & Admin Analytics
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/events/:id/book` | Authenticated | Confirm a free `{ tickets }` booking immediately |
+| `POST` | `/api/events/:id/book` | Authenticated | Confirm `{ tickets }` immediately; store ticket-price snapshot without collecting payment |
 | `GET` | `/api/bookings/me` | Authenticated | List current user's bookings with event details |
 | `POST` | `/api/bookings/:id/cancel` | Booking Owner | Transactionally cancel `CONFIRMED` booking before event start & restore seats |
-| `GET` | `/api/admin/dashboard` | `ADMIN` | Stats, revenue, upcoming events, recent bookings, category revenue |
+| `GET` | `/api/admin/dashboard` | `ADMIN` | Stats, confirmed booking value, upcoming events, recent bookings, category booking value |
 | `GET` | `/api/admin/events` | `ADMIN` | List all active events for management |
 | `GET` | `/api/admin/bookings` | `ADMIN` | List all platform bookings |
 | `GET` | `/api/admin/users` | `ADMIN` | List registered users (without password hashes) |
@@ -203,7 +204,9 @@ Defined in `backend/prisma/schema.prisma`:
    - `frontend/.env` as `VITE_GOOGLE_CLIENT_ID=...`
    *(Never expose any Client Secret in `frontend/`.)*
 
-Email/password registration and login create a session immediately after successful authentication. Google Sign-In remains available and uses Google's verified email. All event bookings are free and confirmed immediately; no payment provider or ticket email configuration is required.
+## Ticket Pricing and Bookings
+
+Email/password registration and login create a session immediately after successful authentication. Google Sign-In remains available and uses Google's verified email. Admins set the ticket price in INR when creating or editing an event. A booking stores the event's ticket price multiplied by the number of tickets at booking time, then confirms immediately. No payment is collected and no payment provider or ticket email configuration is required. Event search accepts inclusive `minPrice` and `maxPrice` filters.
 
 ---
 
@@ -289,39 +292,30 @@ npm --prefix frontend test
 
 # Frontend production build check
 npm --prefix frontend run build
+
+# Backend typecheck and production compilation
+npm --prefix backend run typecheck
+npm --prefix backend run build
 ```
 
 ---
 
 ## Actual Test Report
 
-Below are the **exact** verification runs executed in this workspace:
+Latest verification for this workspace; see [PROJECT_FINAL_REPORT.md](./PROJECT_FINAL_REPORT.md) for audit scope and limitations.
 
-### 1. Backend Unit & Supertest API Suite (`npm --prefix backend run test:unit`)
-- **Result**: **4 test suites passed, 34 tests passed** (exit code `0`)
-  - Authentication tests cover direct registration/login, Google Sign-In, session cookies, and authorization.
-  - Event tests cover free event creation, search, seat management, and archival.
-  - Booking tests cover instant zero-cost confirmation, availability/concurrency, cancellation, and removed payment/email endpoints.
-  - Admin tests cover access controls and dashboard/bookings/users.
-- *Scope note*: `test:unit` exercises the real Express app, Zod validators, JWT/CSRF/RBAC middleware, `bcryptjs`, and services against a dependency-injected stateful repository test double (`fakePrisma.js`).
-
-### 2. Backend PostgreSQL Integration Suite (`npm --prefix backend run test:integration`)
-- **Result**: Not rerun for this update. Use a dedicated test database; the suite clears its configured tables.
-
-### 3. Frontend Jest + React Testing Library (`npm --prefix frontend test`)
-- **Result**: **3 test suites, 7 tests passed** across the auth, event booking, and admin dashboard tests.
-  - Authentication pages verify direct registration/login and confirm-password validation.
-  - Event details verify free booking and sold-out behavior.
-  - Admin dashboard verifies event and booking summaries.
-
-### 4. Frontend Production Build (`npm --prefix frontend run build`)
-- **Result**: **Passed** (`vite build` exit code `0`, `2093 modules transformed`, output written to `frontend/dist/`).
+- Backend typecheck and production compilation: **passed**.
+- Backend unit/API tests: **5 suites, 38 tests passed**.
+- Frontend typecheck and production build: **passed**; Vite reports a large JavaScript chunk (860.85 kB minified).
+- Frontend Jest tests: **3 suites, 7 tests passed**.
+- PostgreSQL migration status: **up to date (2 migrations)**. Destructive integration tests were not run; they clear tables in the configured test database.
+- Live demo homepage: HTTP **200**. No live sign-in or booking was attempted.
 
 ---
 
 ## Screenshots
 
-Rendered screenshots captured from the production Vite build (`screenshots/`):
+Existing screenshots are retained in `screenshots/`; they were not recaptured during this audit:
 
 - **Home (Desktop)**: [screenshots/home-desktop.png](screenshots/home-desktop.png)
 - **Home (Mobile 390px)**: [screenshots/home-mobile.png](screenshots/home-mobile.png)
@@ -342,7 +336,7 @@ Rendered screenshots captured from the production Vite build (`screenshots/`):
    - Create a Neon project and copy the pooled/direct PostgreSQL connection string (`?sslmode=require`).
    - Run `npx prisma migrate deploy` and `npm run prisma:seed` against that `DATABASE_URL`.
 2. **Render (Backend API)**:
-   - Connect the repository using `render.yaml` (`rootDir: backend`, `buildCommand: npm ci && npx prisma generate && npx prisma migrate deploy`, `startCommand: npm start`, `healthCheckPath: /api/health`).
+   - Connect the repository using `render.yaml` (`rootDir: backend`, `buildCommand: npm ci && npx prisma generate && npm run build && npx prisma migrate deploy`, `startCommand: npm start`, `healthCheckPath: /api/health`).
    - Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL=https://your-app.vercel.app`, `GOOGLE_CLIENT_ID`, `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 3. **Vercel (Frontend SPA)**:
    - Import the repository with Root Directory set to `frontend/` (`frontend/vercel.json` handles SPA client-side route rewrites).
@@ -354,16 +348,16 @@ Rendered screenshots captured from the production Vite build (`screenshots/`):
 
 ## My AI Usage
 
-This project was developed with assistance from **Google Antigravity** (powered by Gemini) and **OpenAI ChatGPT** workflows:
+Repository artifacts record assistance from **Google Antigravity** (powered by Gemini), **OpenAI ChatGPT**, and **Copilot**. The TypeScript migration and this audit were completed using Copilot SDK in VS Code:
 
 - **Architecture Brainstorming**: Designed the monorepo separation (`frontend/` + `backend/`), cross-origin `HttpOnly` cookie + double-submit `X-CSRF-Token` strategy, and row-locking (`SELECT ... FOR UPDATE`) concurrency pattern.
 - **Code & Boilerplate Generation**: Generated initial Prisma schema/migration, Express controller/service scaffolding, Zod schemas, React pages, and Tailwind CSS layout components.
 - **Test Case Generation (TDD)**: Authored backend Jest + Supertest suites and frontend React Testing Library tests ahead of implementation.
 - **Debugging & Corrections**:
-  - Identified and fixed an ESM/CommonJS module conflict in frontend Jest where `import.meta.env` and `babel-jest` clashed under `"type": "module"` (resolved via Vite `define` + `src/utils/env.js` and `babel.config.cjs` CommonJS module target).
-  - Fixed a jsdom `ResizeObserver is not defined` crash triggered by Recharts `ResponsiveContainer` in `AdminDashboard.test.jsx`.
-  - Tightened `EventBooking.test.jsx` assertions with an explicit `data-testid="booking-total"` so ticket price and computed total wouldn't collide in DOM queries.
-- **Manual Verification & Limitations**: Verified backend unit/API tests (`33/33`), live Neon PostgreSQL integration tests (`3/3` including `SELECT ... FOR UPDATE` row locking and Prisma migrations), frontend RTL tests (`5/5`), Vite production build, and prohibited-branding checks directly. Live browser Google OAuth sign-in requires configuring `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` in `.env` (backend Google verification flow is covered via mocked ID token tests).
+  - Identified and fixed the frontend Jest ESM/CommonJS conflict using the Vite environment helper and CommonJS Babel test configuration.
+  - Fixed the jsdom `ResizeObserver` issue in the Recharts dashboard test.
+  - Added explicit booking-total assertions and tests for price snapshots and price-range filters.
+- **Limitations**: Live Google OAuth was not exercised; its backend verifier is covered by mocked ID-token tests. The preserved transcript may contain sensitive credentials; see [prompts/README.md](./prompts/README.md) and do not publish or share that transcript.
 
 ---
 

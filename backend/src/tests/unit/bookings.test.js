@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
-import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
+import { bookTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 import { expirePendingBookings } from '../../services/booking.service.js';
 
 jest.setTimeout(30000);
@@ -69,14 +69,21 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
     upcomingEvent = evRes.body.event;
   });
 
-  it('confirms a free booking immediately and decrements availableSeats', async () => {
-    const res = await bookFreeTickets(user1Agent, upcomingEvent.id, 7, user1Csrf);
+  it('confirms immediately, snapshots ticket price times quantity, and decrements availableSeats', async () => {
+    const res = await bookTickets(user1Agent, upcomingEvent.id, 7, user1Csrf);
 
     expect(res.status).toBe(201);
     expect(res.body.booking.tickets).toBe(7);
-    expect(Number(res.body.booking.totalPrice).toFixed(2)).toBe('0.00');
+    expect(Number(res.body.booking.totalPrice).toFixed(2)).toBe('139.93');
     expect(res.body.booking.status).toBe('CONFIRMED');
     expect(res.body.booking.event.name).toBe('KATA Symphony Live');
+
+    await adminAgent
+      .put(`/api/events/${upcomingEvent.id}`)
+      .set('X-CSRF-Token', adminCsrf)
+      .send({ ticketPrice: '30.00' });
+    const bookingHistory = await user1Agent.get('/api/bookings/me');
+    expect(Number(bookingHistory.body.bookings[0].totalPrice).toFixed(2)).toBe('139.93');
 
     const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
     expect(ev.body.event.availableSeats).toBe(3);
@@ -124,7 +131,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
 
   it('rejects zero, negative, and decimal ticket quantities without changing seats', async () => {
     for (const badQty of [0, -2, 1.5]) {
-      const res = await bookFreeTickets(user1Agent, upcomingEvent.id, badQty, user1Csrf);
+      const res = await bookTickets(user1Agent, upcomingEvent.id, badQty, user1Csrf);
       expect(res.status).toBe(400);
     }
 
@@ -133,7 +140,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('rejects booking when insufficient seats remain without altering availableSeats', async () => {
-    const res = await bookFreeTickets(user1Agent, upcomingEvent.id, 11, user1Csrf);
+    const res = await bookTickets(user1Agent, upcomingEvent.id, 11, user1Csrf);
 
     expect(res.status).toBe(400);
     const ev = await request(app).get(`/api/events/${upcomingEvent.id}`);
@@ -155,7 +162,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
       },
     });
 
-    const res = await bookFreeTickets(user1Agent, pastEv.id, 1, user1Csrf);
+    const res = await bookTickets(user1Agent, pastEv.id, 1, user1Csrf);
 
     expect(res.status).toBe(400);
   });
@@ -164,9 +171,9 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
     const unauth = await request(app).get('/api/bookings/me');
     expect(unauth.status).toBe(401);
 
-    await bookFreeTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
+    await bookTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
 
-    await bookFreeTickets(user2Agent, upcomingEvent.id, 3, user2Csrf);
+    await bookTickets(user2Agent, upcomingEvent.id, 3, user2Csrf);
 
     const u1Bookings = await user1Agent.get('/api/bookings/me');
     expect(u1Bookings.status).toBe(200);
@@ -175,7 +182,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('allows booking owner to cancel before event start and restores seats exactly once', async () => {
-    const booked = await bookFreeTickets(user1Agent, upcomingEvent.id, 4, user1Csrf);
+    const booked = await bookTickets(user1Agent, upcomingEvent.id, 4, user1Csrf);
 
     const bookingId = booked.body.booking.id;
 
@@ -199,7 +206,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
   });
 
   it('forbids another user from cancelling someone else booking (403)', async () => {
-    const booked = await bookFreeTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
+    const booked = await bookTickets(user1Agent, upcomingEvent.id, 2, user1Csrf);
 
     const res = await user2Agent
       .post(`/api/bookings/${booked.body.booking.id}/cancel`)
@@ -222,7 +229,7 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
       },
     });
 
-    const booked = await bookFreeTickets(user1Agent, soonEv.id, 2, user1Csrf);
+    const booked = await bookTickets(user1Agent, soonEv.id, 2, user1Csrf);
 
     // Move event date into the past
     await prisma.event.update({
@@ -238,8 +245,8 @@ describe('Bookings, Transactional Seat Safety & Cancellation API (TDD)', () => {
 
   it('prevents concurrent booking overselling when multiple users race for remaining seats', async () => {
     const results = await Promise.all([
-      bookFreeTickets(user1Agent, upcomingEvent.id, 6, user1Csrf),
-      bookFreeTickets(user2Agent, upcomingEvent.id, 6, user2Csrf),
+      bookTickets(user1Agent, upcomingEvent.id, 6, user1Csrf),
+      bookTickets(user2Agent, upcomingEvent.id, 6, user2Csrf),
     ]);
 
     const statuses = results.map((r) => r.status).sort();

@@ -12,7 +12,7 @@ export function loginWithPassword(agent, credentials) {
   return agent.post('/api/auth/login').send(credentials);
 }
 
-export function bookFreeTickets(agent, eventId, tickets, csrfToken) {
+export function bookTickets(agent, eventId, tickets, csrfToken) {
   return agent
     .post(`/api/events/${eventId}/book`)
     .set('X-CSRF-Token', csrfToken)

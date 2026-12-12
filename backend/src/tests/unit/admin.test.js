@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
-import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
+import { bookTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
   let prisma;
@@ -61,7 +61,7 @@ describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
       totalSeats: 100,
     });
 
-    await bookFreeTickets(userAgent, ev.body.event.id, 3, userCsrf);
+    await bookTickets(userAgent, ev.body.event.id, 3, userCsrf);
 
     const dash = await adminAgent.get('/api/admin/dashboard');
     expect(dash.status).toBe(200);
@@ -72,7 +72,7 @@ describe('Admin Dashboard, Bookings & Users API (TDD)', () => {
       cancelledBookings: 0,
       totalUsers: 2,
       ticketsSold: 3,
-      revenue: '0.00',
+      revenue: '150.00',
     });
     expect(dash.body.upcomingEvents).toHaveLength(1);
     expect(dash.body.recentBookings).toHaveLength(1);

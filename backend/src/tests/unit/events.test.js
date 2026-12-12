@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { createFakePrisma } from '../helpers/fakePrisma.js';
-import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
+import { bookTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 describe('Event Management & Discovery API (TDD)', () => {
   let prisma;
@@ -67,7 +67,7 @@ describe('Event Management & Discovery API (TDD)', () => {
       totalSeats: 150,
       availableSeats: 150,
     });
-    expect(Number(res.body.event.ticketPrice)).toBe(0);
+    expect(Number(res.body.event.ticketPrice)).toBe(99.5);
   });
 
   it('forbids normal USER from creating an event (403)', async () => {
@@ -138,7 +138,7 @@ describe('Event Management & Discovery API (TDD)', () => {
 
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.event.name).toBe('Event One Updated');
-    expect(Number(updateRes.body.event.ticketPrice)).toBe(0);
+    expect(Number(updateRes.body.event.ticketPrice)).toBe(75);
 
     const conflictRes = await adminAgent
       .put(`/api/events/${e1.body.event.id}`)
@@ -204,7 +204,7 @@ describe('Event Management & Discovery API (TDD)', () => {
       totalSeats: 30,
     });
 
-    await bookFreeTickets(userAgent, bookedEv.body.event.id, 2, userCsrf);
+    await bookTickets(userAgent, bookedEv.body.event.id, 2, userCsrf);
 
     const delBooked = await adminAgent
       .delete(`/api/events/${bookedEv.body.event.id}`)
@@ -259,5 +259,54 @@ describe('Event Management & Discovery API (TDD)', () => {
     expect(combined.status).toBe(200);
     expect(combined.body.events).toHaveLength(1);
     expect(combined.body.events[0].eventCode).toBe('KATA-S1');
+  });
+
+  it('rejects invalid pagination and malformed ticket prices', async () => {
+    expect((await request(app).get('/api/events?page=0')).status).toBe(400);
+
+    const invalidPrice = await adminAgent
+      .post('/api/events')
+      .set('X-CSRF-Token', adminCsrf)
+      .send({
+        eventCode: 'KATA-BAD-PRICE',
+        name: 'Invalid Price Event',
+        description: 'Price validation test',
+        venue: 'Hall',
+        category: 'Music',
+        dateTime: futureIso(),
+        ticketPrice: '1.234',
+        totalSeats: 10,
+      });
+    expect(invalidPrice.status).toBe(400);
+  });
+
+  it('filters by inclusive price range and rejects invalid or inverted ranges', async () => {
+    await adminAgent.post('/api/events').set('X-CSRF-Token', adminCsrf).send({
+      eventCode: 'KATA-PRICE-LOW',
+      name: 'Lower Cost Event',
+      description: 'Price filter test',
+      venue: 'Hall One',
+      category: 'Music',
+      dateTime: futureIso(8),
+      ticketPrice: '25.00',
+      totalSeats: 10,
+    });
+    await adminAgent.post('/api/events').set('X-CSRF-Token', adminCsrf).send({
+      eventCode: 'KATA-PRICE-HIGH',
+      name: 'Higher Cost Event',
+      description: 'Price filter test',
+      venue: 'Hall Two',
+      category: 'Music',
+      dateTime: futureIso(9),
+      ticketPrice: '125.00',
+      totalSeats: 10,
+    });
+
+    const matches = await request(app).get('/api/events/search?minPrice=25.00&maxPrice=50.00');
+    expect(matches.status).toBe(200);
+    expect(matches.body.events.map((event) => event.eventCode)).toEqual(['KATA-PRICE-LOW']);
+
+    expect((await request(app).get('/api/events/search?minPrice=100&maxPrice=20')).status).toBe(400);
+    expect((await request(app).get('/api/events/search?minPrice=1.234')).status).toBe(400);
   });
 });

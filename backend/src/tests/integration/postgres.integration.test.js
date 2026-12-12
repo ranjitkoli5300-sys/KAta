@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, jest } from '@je
 import request from 'supertest';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
-import { bookFreeTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
+import { bookTickets, createTestApp, loginWithPassword, registerWithPassword } from '../helpers/testServices.js';
 
 jest.setTimeout(30000);
 
@@ -60,7 +60,7 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     expect(me.body.user.email).toBe('pgtester@kata.test');
   });
 
-  it('confirms free bookings, cancels once, restores seats, and preserves archived event booking history', async () => {
+  it('confirms priced bookings, cancels once, restores seats, and preserves archived event booking history', async () => {
     const adminHash = await bcrypt.hash('AdminPass123!', 4);
     await prisma.user.create({
       data: {
@@ -101,9 +101,9 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
       password: 'UserPass123!',
     });
 
-    const bookRes = await bookFreeTickets(uAgent, eventId, 7, uReg.body.csrfToken);
+    const bookRes = await bookTickets(uAgent, eventId, 7, uReg.body.csrfToken);
     expect(bookRes.status).toBe(201);
-    expect(Number(bookRes.body.booking.totalPrice)).toBe(0);
+    expect(Number(bookRes.body.booking.totalPrice)).toBeCloseTo(139.93, 2);
     expect(bookRes.body.booking.status).toBe('CONFIRMED');
 
     const cancelRes = await uAgent
@@ -180,8 +180,8 @@ describeIfPg('PostgreSQL Real Database Integration Tests', () => {
     });
 
     const [r1, r2] = await Promise.all([
-      bookFreeTickets(u1Agent, eventId, 4, u1Reg.body.csrfToken),
-      bookFreeTickets(u2Agent, eventId, 4, u2Reg.body.csrfToken),
+      bookTickets(u1Agent, eventId, 4, u1Reg.body.csrfToken),
+      bookTickets(u2Agent, eventId, 4, u2Reg.body.csrfToken),
     ]);
 
     expect([r1.status, r2.status].sort()).toEqual([201, 400]);
